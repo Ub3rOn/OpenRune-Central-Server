@@ -13,8 +13,13 @@ export default defineConfig({
     },
   },
   base: "/admin/",
+  server: {
+    proxy: {
+      "/api": process.env.CENTRAL_URL ?? "http://127.0.0.1:8080",
+    },
+  },
   build: {
     outDir: "dist",
-    emptyDir: true,
+    emptyOutDir: true,
   },
 });
