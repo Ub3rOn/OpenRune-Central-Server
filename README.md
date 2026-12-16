@@ -188,6 +188,18 @@ Examples (adjust port to your deployment):
 
 Bundled SPA for local inspection and demos — **not** a supported production console. Use SQL or proper ops tooling for production. See README disclaimer in repo history; use at your own risk.
 
+### Admin website in Docker
+
+[`openrune-central-admin-web/Dockerfile`](openrune-central-admin-web/Dockerfile) builds one image with the SPA behind nginx and the pg-bridge next to it. nginx proxies the bridge on `/bridge`, and `/` redirects to `/admin/?bridge=ws://<host>/bridge`.
+
+```bash
+cd openrune-central-admin-web
+docker build -t openrune-central-admin-web .
+docker run -d --name central-admin-web --network <central-network> -p 8071:80 openrune-central-admin-web
+```
+
+Open `http://<host>:8071/` and connect with the Postgres container's name as host (inside the Docker network). The bridge has no login of its own and runs any query the browser sends: keep the port on a private network, never on the internet.
+
 ## Building
 
 ```bash
