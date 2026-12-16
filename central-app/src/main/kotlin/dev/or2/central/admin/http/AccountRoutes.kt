@@ -57,6 +57,14 @@ fun Route.accountRoutes(deps: AdminRouteDeps) {
         }
     }
 
+    get("/accounts/{id}/characters/{cid}/save") {
+        staff(deps) { actor ->
+            val id = idParam("id") ?: return@staff
+            val cid = idParam("cid") ?: return@staff
+            call.respondResult(deps.saves.view(actor, id, cid))
+        }
+    }
+
     put("/accounts/{id}/rank") {
         staff(deps) { actor ->
             val id = idParam("id") ?: return@staff
