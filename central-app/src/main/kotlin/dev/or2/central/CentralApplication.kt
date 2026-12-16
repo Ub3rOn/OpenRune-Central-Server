@@ -2,6 +2,13 @@ package dev.or2.central
 
 import com.zaxxer.hikari.HikariDataSource
 import dev.or2.central.account.AccountNameAuthPolicy
+import dev.or2.central.admin.AdminAuditRepository
+import dev.or2.central.admin.AdminAuthService
+import dev.or2.central.admin.AdminSessionService
+import dev.or2.central.admin.LoginThrottle
+import dev.or2.central.admin.SetupCode
+import dev.or2.central.admin.http.AdminRouteDeps
+import dev.or2.central.admin.http.adminRoutes
 import dev.or2.central.account.BadWordIndex
 import dev.or2.central.analytics.OnlineSampler
 import dev.or2.central.auth.PasswordAuthConfig
@@ -102,6 +109,7 @@ object CentralApplication {
 
         application.routing {
             centralHttpRoutes(worldListCache, javConfigCache)
+            adminRoutes(koin.get<AdminRouteDeps>())
         }
 
         val shutdownOnce = AtomicBoolean(false)
@@ -123,6 +131,7 @@ object CentralApplication {
             runCatching { koin.get<DiscordRuntime.Components>().botService.start() }
             runCatching { worldListCache.rebuild() }
             runCatching { javConfigCache.refresh() }
+            runCatching { koin.get<AdminAuthService>().logSetupCodeIfNeeded(application.environment.log) }
             val scheduler = koin.get<java.util.concurrent.ScheduledExecutorService>()
             val sampleSec = config.analytics.onlineSampleIntervalSeconds.toLong().coerceAtLeast(30)
             scheduler.scheduleAtFixedRate(
@@ -142,6 +151,12 @@ object CentralApplication {
                 { runCatching { javConfigCache.refresh() } },
                 javMin,
                 javMin,
+                TimeUnit.MINUTES,
+            )
+            scheduler.scheduleAtFixedRate(
+                { runCatching { koin.get<AdminSessionService>().purgeExpired() } },
+                10,
+                10,
                 TimeUnit.MINUTES,
             )
             val badMin = config.badWords.refreshMinutes.toLong().coerceAtLeast(1)
@@ -174,6 +189,24 @@ object CentralApplication {
                 get<PasswordAuthConfig>().toHasher() as PasswordHasher
             }
             single { BadWordIndex(get()) }
+            single { AdminSessionService(get()) }
+            single { AdminAuditRepository(get()) }
+            single {
+                val words = get<BadWordIndex>()
+                AdminAuthService(get(), get(), get(), LoginThrottle(), get(), SetupCode()) { words.roots() }
+            }
+            single {
+                val words = get<BadWordIndex>()
+                AdminRouteDeps(
+                    dataSource = get(),
+                    auth = get(),
+                    sessions = get(),
+                    audit = get(),
+                    hasher = get(),
+                    badWordRoots = { words.roots() },
+                    trustProxy = config.http.trustProxy,
+                )
+            }
             single { AccountRepository(get()) }
             single { SessionRepository(get()) }
             single { WorldRepository(get()) }
