@@ -20,7 +20,7 @@ object AdminTestDb {
         dataSource.connection.use { conn ->
             conn.createStatement().use {
                 it.execute(
-                    "TRUNCATE accounts, admin_sessions, admin_audit_log, punishments RESTART IDENTITY CASCADE",
+                    "TRUNCATE accounts, admin_sessions, admin_audit_log, punishments, realms, worlds, world_reboot_schedules, world_broadcast_log RESTART IDENTITY CASCADE",
                 )
             }
         }
