@@ -185,4 +185,21 @@ class AccountAdminServiceTest {
         assertNotNull(detail.account)
         assertEquals(404, assertIs<AdminResult.Fail>(service.detail(mod, 9999)).status)
     }
+
+    @Test
+    fun detailShowsGameSessionsStoredAsEpochMillis() {
+        val mod = principal("Helper", "MOD")
+        val target = AdminTestDb.insertAccount("Online", "x", "")
+        AdminTestDb.scalarLong("INSERT INTO realms (realm_id, name) VALUES (1, 'main') RETURNING realm_id")
+        AdminTestDb.scalarLong("INSERT INTO worlds (world_id, host, activity, realm_id) VALUES (1, 'h', 'a', 1) RETURNING world_id")
+        AdminTestDb.scalarLong(
+            "INSERT INTO sessions (account_id, world_id, token_hash, created_at, last_seen_at) VALUES (?, 1, '\\x01'::bytea, 1797462130415, 1797462190415) RETURNING id",
+            target,
+        )
+        val detail = assertIs<AdminResult.Ok<AccountDetail>>(service.detail(mod, target)).value
+        val session = detail.sessions.single()
+        assertEquals(1, session.worldId)
+        assertEquals("2026-12-16T23:02:10.415Z", session.createdAt)
+        assertEquals("2026-12-16T23:03:10.415Z", session.lastSeenAt)
+    }
 }
