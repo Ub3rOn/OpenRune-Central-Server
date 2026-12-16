@@ -1,5 +1,6 @@
 package dev.or2.central.admin.http
 
+import dev.or2.central.admin.AccountAdminService
 import dev.or2.central.admin.AdminAuditRepository
 import dev.or2.central.admin.AdminAuthService
 import dev.or2.central.admin.AdminSessionService
@@ -22,7 +23,9 @@ class AdminRouteDeps(
     val hasher: PasswordHasher,
     val badWordRoots: () -> Set<String>,
     val trustProxy: Boolean,
-)
+) {
+    val accounts by lazy { AccountAdminService(dataSource, sessions, audit, hasher, badWordRoots) }
+}
 
 @Serializable
 data class SetupStatus(val needsOwner: Boolean)
@@ -66,6 +69,8 @@ fun Route.adminRoutes(deps: AdminRouteDeps) {
             val principal = call.requirePrincipal(deps) ?: return@get
             call.respond(MeResponse(principal.accountId, principal.username, principal.rank.name))
         }
+
+        accountRoutes(deps)
     }
 }
 

@@ -41,13 +41,28 @@ object AdminTestDb {
             }
         }
 
+    fun insertCharacter(accountId: Long, displayName: String?): Long =
+        scalarLong("INSERT INTO account_characters (account_id, display_name) VALUES (?, ?) RETURNING id", accountId, displayName ?: "")
+            .also { id -> if (displayName == null) scalarLong("UPDATE account_characters SET display_name = NULL WHERE id = ? RETURNING id", id) }
+
     fun scalarLong(sql: String, vararg params: Any): Long =
         dataSource.connection.use { conn ->
             conn.prepareStatement(sql).use { ps ->
-                params.forEachIndexed { i, p -> ps.setObject(i + 1, p) }
+                params.forEachIndexed { i, p -> ps.setObject(i + 1, if (p is Long) p.toInt() else p) }
                 ps.executeQuery().use { rs ->
                     rs.next()
                     rs.getLong(1)
+                }
+            }
+        }
+
+    fun scalarString(sql: String, vararg params: Any): String =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                params.forEachIndexed { i, p -> ps.setObject(i + 1, if (p is Long) p.toInt() else p) }
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getString(1)
                 }
             }
         }

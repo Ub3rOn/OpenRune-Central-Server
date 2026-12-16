@@ -29,3 +29,58 @@ const val DEFAULT_PAGE_SIZE = 25
 fun clampPageSize(requested: Int?): Int = (requested ?: DEFAULT_PAGE_SIZE).coerceIn(1, MAX_PAGE_SIZE)
 
 fun clampPage(requested: Int?): Int = (requested ?: 1).coerceAtLeast(1)
+
+@Serializable
+data class AccountSummary(
+    val id: Long,
+    val username: String,
+    val rank: String,
+    val createdAt: String?,
+    val lastLogin: String?,
+    val online: Boolean,
+)
+
+@Serializable
+data class CharacterInfo(
+    val id: Long,
+    val displayName: String?,
+    val level: Int,
+    val worldId: Int?,
+    val lastLogin: String?,
+    val onlineWorldId: Int?,
+)
+
+@Serializable
+data class SessionInfo(val id: Long, val worldId: Int?, val createdAt: String?, val lastSeenAt: String?)
+
+@Serializable
+data class PunishmentInfo(
+    val id: Long,
+    val scope: String,
+    val characterId: Long?,
+    val kind: String,
+    val issuedAt: String?,
+    val expiresAt: String?,
+    val reason: String,
+    val issuedBy: String,
+    val status: String,
+)
+
+@Serializable
+data class AccountDetail(
+    val account: AccountSummary,
+    val characters: List<CharacterInfo>,
+    val sessions: List<SessionInfo>,
+    val punishments: List<PunishmentInfo>,
+)
+
+@Serializable
+data class PunishRequest(
+    val scope: String,
+    val characterId: Long? = null,
+    val kind: String,
+    val expiresAt: Long? = null,
+    val reason: String = "",
+    val publicNotes: String? = null,
+    val privateNotes: String? = null,
+)
