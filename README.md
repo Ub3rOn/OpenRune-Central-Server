@@ -186,19 +186,34 @@ Examples (adjust port to your deployment):
 
 ## Admin website (`/admin`)
 
-Bundled SPA for local inspection and demos — **not** a supported production console. Use SQL or proper ops tooling for production. See README disclaimer in repo history; use at your own risk.
+The admin panel ([`openrune-central-admin-web`](openrune-central-admin-web)) talks only to Central's admin API under `/api/admin`; it never connects to Postgres. Staff log in with their game account. Central enforces what each rank may do:
+
+| Rank | Stored in `accounts.rights` | Panel |
+|---|---|---|
+| Owner | `ADMINISTRATOR,OWNER` | everything; at least one owner always remains |
+| Administrator | `ADMINISTRATOR` | ranks player/moderator, passwords, display names, worlds, realms, audit log |
+| Moderator | `MOD` | view accounts and saves, give and lift mutes, kicks, bans and locks |
+
+Acting on another account needs a strictly higher rank (owners excepted). The game sees an owner as an administrator.
+
+**First start.** While no account has the `OWNER` token, Central logs `Admin setup code: XXXX-XXXX` at startup. The panel then shows "Eigenaar aanmaken": enter that code with a new account name, or with an existing game account and its correct password, and that account becomes the owner.
+
+Sessions are a cookie (`or_admin`, HttpOnly, SameSite=Strict) that expires after 60 minutes idle and 12 hours at most. Five failed logins per name or IP within five minutes block that name or IP for a minute. Every change is written to `admin_audit_log` and shown in the "Logboek" tab.
+
+For development, run Central and `npm run dev` in `openrune-central-admin-web`; Vite proxies `/api` to `CENTRAL_URL` (default `http://127.0.0.1:8080`).
 
 ### Admin website in Docker
 
-[`openrune-central-admin-web/Dockerfile`](openrune-central-admin-web/Dockerfile) builds one image with the SPA behind nginx and the pg-bridge next to it. nginx proxies the bridge on `/bridge`, and `/` redirects to `/admin/?bridge=ws://<host>/bridge`.
+[`openrune-central-admin-web/Dockerfile`](openrune-central-admin-web/Dockerfile) builds an nginx image that serves the SPA on `/admin/` and proxies `/api/` to Central at `CENTRAL_URL` (default `http://dodian-central:8080`).
 
 ```bash
 cd openrune-central-admin-web
 docker build -t openrune-central-admin-web .
-docker run -d --name central-admin-web --network <central-network> -p 8071:80 openrune-central-admin-web
+docker run -d --name central-admin-web --network <central-network> -p 8071:80 \
+  -e CENTRAL_URL=http://<central-container>:8080 openrune-central-admin-web
 ```
 
-Open `http://<host>:8071/` and connect with the Postgres container's name as host (inside the Docker network). The bridge has no login of its own and runs any query the browser sends: keep the port on a private network, never on the internet.
+Set `http.trustProxy: true` in Central's config so it sees the client's IP (for the login throttle) and the scheme (for the `Secure` cookie flag behind https).
 
 ## Building
 
