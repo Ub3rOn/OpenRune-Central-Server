@@ -202,4 +202,42 @@ class AccountAdminServiceTest {
         assertEquals("2026-12-16T23:02:10.415Z", session.createdAt)
         assertEquals("2026-12-16T23:03:10.415Z", session.lastSeenAt)
     }
+
+    @Test
+    fun heldDisplayNameOfAnotherCharacterIsRefused() {
+        val admin = principal("Admin", "ADMINISTRATOR")
+        val target = AdminTestDb.insertAccount("Player", "x", "")
+        val char = AdminTestDb.insertCharacter(target, "Player")
+        val other = AdminTestDb.insertCharacter(AdminTestDb.insertAccount("Formerly", "x", ""), "Formerly")
+        AdminTestDb.scalarLong(
+            "INSERT INTO display_name_holds (held_name, release_at, source_character_id) VALUES ('Oldname', now() + interval '10 days', ?) RETURNING 1",
+            other,
+        )
+        assertEquals(409, assertIs<AdminResult.Fail>(service.changeDisplayName(admin, target, char, "oldname")).status)
+        assertEquals("Player", AdminTestDb.scalarString("SELECT display_name FROM account_characters WHERE id = ?", char))
+    }
+
+    @Test
+    fun ownHeldOrExpiredDisplayNameCanBeTaken() {
+        val admin = principal("Admin", "ADMINISTRATOR")
+        val target = AdminTestDb.insertAccount("Player", "x", "")
+        val char = AdminTestDb.insertCharacter(target, "Player")
+        AdminTestDb.scalarLong(
+            "INSERT INTO display_name_holds (held_name, release_at, source_character_id) VALUES ('Mine', now() + interval '10 days', ?) RETURNING 1",
+            char,
+        )
+        AdminTestDb.scalarLong("INSERT INTO display_name_holds (held_name, release_at) VALUES ('Expired', now() - interval '1 day') RETURNING 1")
+        assertIs<AdminResult.Ok<*>>(service.changeDisplayName(admin, target, char, "Expired"))
+        assertIs<AdminResult.Ok<*>>(service.changeDisplayName(admin, target, char, "Mine"))
+    }
+
+    @Test
+    fun detailShowsPlaneFromProgress() {
+        val mod = principal("Helper", "MOD")
+        val target = AdminTestDb.insertAccount("Climber", "x", "")
+        val char = AdminTestDb.insertCharacter(target, "Climber")
+        AdminTestDb.scalarLong("INSERT INTO main.character_progress (character_id, level) VALUES (?, 2) RETURNING 1", char)
+        val detail = assertIs<AdminResult.Ok<AccountDetail>>(service.detail(mod, target)).value
+        assertEquals(2, detail.characters.single().plane)
+    }
 }

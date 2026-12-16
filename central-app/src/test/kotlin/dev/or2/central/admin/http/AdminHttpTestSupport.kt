@@ -41,8 +41,9 @@ object AdminHttpTestSupport {
     }
 }
 
-fun ApplicationTestBuilder.adminApp(deps: AdminRouteDeps = AdminHttpTestSupport.deps()): HttpClient {
+fun ApplicationTestBuilder.adminApp(deps: AdminRouteDeps = AdminHttpTestSupport.deps(), behindProxy: Boolean = false): HttpClient {
     application {
+        if (behindProxy) installForwardedHeaders()
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         routing { adminRoutes(deps) }
     }

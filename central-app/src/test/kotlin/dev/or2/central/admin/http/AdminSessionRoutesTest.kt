@@ -94,4 +94,22 @@ class AdminSessionRoutesTest {
             assertEquals(HttpStatusCode.BadRequest, res.status)
             assertTrue(res.bodyAsText().contains("error"))
         }
+
+    @Test
+    fun spoofedFirstForwardedAddressDoesNotDodgeTheIpThrottle() =
+        testApplication {
+            val client = adminApp(behindProxy = true)
+            repeat(5) { n ->
+                client.post("/api/admin/login") {
+                    jsonWrite("""{"username":"guess$n","password":"wrongpass"}""")
+                    headers.append("X-Forwarded-For", "198.51.100.$n, 203.0.113.7")
+                }
+            }
+            val res =
+                client.post("/api/admin/login") {
+                    jsonWrite("""{"username":"guess9","password":"wrongpass"}""")
+                    headers.append("X-Forwarded-For", "198.51.100.99, 203.0.113.7")
+                }
+            assertEquals(HttpStatusCode.TooManyRequests, res.status)
+        }
 }

@@ -10,6 +10,7 @@ import javax.sql.DataSource
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import java.sql.SQLException
 
 class AccountAdminService(
     private val dataSource: DataSource,
@@ -40,7 +41,7 @@ class AccountAdminService(
                             CharacterInfo(
                                 id = rs.getLong("id"),
                                 displayName = rs.getString("display_name"),
-                                level = rs.getInt("level"),
+                                plane = rs.getInt("plane"),
                                 worldId = rs.longOrNull("world_id")?.toInt(),
                                 lastLogin = rs.isoOrNull("last_login"),
                                 onlineWorldId = rs.longOrNull("online_central_world_id")?.toInt(),
@@ -97,9 +98,16 @@ class AccountAdminService(
             ) {
                 fail(409, "Deze naam is al in gebruik")
             }
+            if (conn.queryOne("display_name_hold_active", sanitized, characterId) { true } != null) {
+                fail(409, "Deze naam is nog gereserveerd na een eerdere naamswijziging")
+            }
             val oldName =
-                conn.queryOne("character_display_name_apply", characterId, accountId, sanitized, System.currentTimeMillis(), sanitized) {
-                    it.getString("old_name")
+                try {
+                    conn.queryOne("character_display_name_apply", characterId, accountId, sanitized, System.currentTimeMillis(), sanitized) {
+                        it.getString("old_name")
+                    }
+                } catch (e: SQLException) {
+                    if (e.sqlState == UNIQUE_VIOLATION) fail(409, "Deze naam is al in gebruik") else throw e
                 }
             audit(conn, actor, "character.display_name", accountId) {
                 put("characterId", JsonPrimitive(characterId))
@@ -107,7 +115,7 @@ class AccountAdminService(
                 put("to", JsonPrimitive(sanitized))
             }
             conn.queryList("account_characters", accountId) { rs ->
-                CharacterInfo(rs.getLong("id"), rs.getString("display_name"), rs.getInt("level"), rs.longOrNull("world_id")?.toInt(), rs.isoOrNull("last_login"), rs.longOrNull("online_central_world_id")?.toInt())
+                CharacterInfo(rs.getLong("id"), rs.getString("display_name"), rs.getInt("plane"), rs.longOrNull("world_id")?.toInt(), rs.isoOrNull("last_login"), rs.longOrNull("online_central_world_id")?.toInt())
             }.first { it.id == characterId }
         }
 
@@ -234,3 +242,5 @@ class AccountAdminService(
 data class OkResult(val ok: Boolean = true)
 
 fun PolicyResult.failOn(): AdminResult.Fail? = (this as? PolicyResult.Denied)?.let { AdminResult.Fail(it.status, it.message) }
+
+private const val UNIQUE_VIOLATION = "23505"

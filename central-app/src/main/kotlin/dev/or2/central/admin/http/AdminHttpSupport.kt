@@ -1,5 +1,9 @@
 package dev.or2.central.admin.http
 
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
+
 import dev.or2.central.admin.AdminPrincipal
 import dev.or2.central.admin.AdminResult
 import dev.or2.central.admin.PolicyResult
@@ -80,6 +84,11 @@ suspend fun ApplicationCall.respondPolicy(result: PolicyResult): Boolean =
             false
         }
     }
+
+/** The proxy in front of Central appends the client address last; earlier entries are client-supplied. */
+fun Application.installForwardedHeaders() {
+    install(XForwardedHeaders) { useLastProxy() }
+}
 
 fun ApplicationCall.clientIp(): String = request.origin.remoteHost
 

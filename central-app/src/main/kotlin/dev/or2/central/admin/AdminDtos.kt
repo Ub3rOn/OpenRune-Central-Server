@@ -44,7 +44,7 @@ data class AccountSummary(
 data class CharacterInfo(
     val id: Long,
     val displayName: String?,
-    val level: Int,
+    val plane: Int,
     val worldId: Int?,
     val lastLogin: String?,
     val onlineWorldId: Int?,

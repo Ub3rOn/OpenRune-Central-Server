@@ -15,6 +15,7 @@ class LoginThrottle(private val clock: () -> Long = System::currentTimeMillis) {
     @Synchronized
     fun recordFailure(name: String, ip: String) {
         val now = clock()
+        forgetStale(now)
         for (key in keys(name, ip)) {
             val times = failures.getOrPut(key) { ArrayDeque() }
             times.addLast(now)
@@ -32,6 +33,14 @@ class LoginThrottle(private val clock: () -> Long = System::currentTimeMillis) {
         failures.remove(key)
         blockedUntil.remove(key)
     }
+
+    private fun forgetStale(now: Long) {
+        failures.values.removeIf { times -> times.isEmpty() || now - times.peekLast() > WINDOW_MS }
+        blockedUntil.values.removeIf { until -> until <= now }
+    }
+
+    @Synchronized
+    fun trackedKeys(): Int = (failures.keys + blockedUntil.keys).size
 
     private fun keys(name: String, ip: String) = listOf(nameKey(name), "ip:$ip")
 

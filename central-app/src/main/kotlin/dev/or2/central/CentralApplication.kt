@@ -71,7 +71,7 @@ import io.ktor.server.application.ApplicationStarted
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
+import dev.or2.central.admin.http.installForwardedHeaders
 import io.ktor.server.routing.routing
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -96,7 +96,7 @@ object CentralApplication {
         }
 
         if (config.http.trustProxy) {
-            application.install(XForwardedHeaders)
+            application.installForwardedHeaders()
         }
 
         application.install(ContentNegotiation) {

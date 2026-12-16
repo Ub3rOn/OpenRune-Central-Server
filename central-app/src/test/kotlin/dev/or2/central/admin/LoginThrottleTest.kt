@@ -1,6 +1,7 @@
 package dev.or2.central.admin
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -57,5 +58,13 @@ class LoginThrottleTest {
     fun nameIsCaseInsensitive() {
         repeat(5) { throttle.recordFailure("Bob", "ip$it") }
         assertTrue(throttle.isBlocked("bob", "x"))
+    }
+
+    @Test
+    fun staleEntriesAreForgotten() {
+        repeat(100) { throttle.recordFailure("name$it", "ip$it") }
+        now += 6 * minute
+        throttle.recordFailure("fresh", "freship")
+        assertEquals(2, throttle.trackedKeys())
     }
 }

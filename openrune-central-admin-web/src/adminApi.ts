@@ -70,7 +70,7 @@ export type AccountSummary = {
 export type CharacterInfo = {
   id: number;
   displayName: string | null;
-  level: number;
+  plane: number;
   worldId: number | null;
   lastLogin: string | null;
   onlineWorldId: number | null;
