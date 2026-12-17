@@ -20,7 +20,7 @@ export function App() {
       if (e instanceof ApiError && e.status === 401) {
         setState({ kind: "login" });
       } else {
-        setState({ kind: "error", message: `Central is niet bereikbaar: ${errorText(e)}` });
+        setState({ kind: "error", message: `Central is unreachable: ${errorText(e)}` });
       }
     }
   }, []);
@@ -40,7 +40,7 @@ export function App() {
 
   return (
     <div className="mx-auto min-h-screen max-w-[1400px] p-6 md:p-8">
-      {state.kind === "loading" && <p className="text-muted-foreground">Laden…</p>}
+      {state.kind === "loading" && <p className="text-muted-foreground">Loading…</p>}
       {state.kind === "setup" && <SetupScreen onDone={(me) => setState({ kind: "in", me })} />}
       {state.kind === "login" && <LoginScreen onDone={(me) => setState({ kind: "in", me })} />}
       {state.kind === "in" && <AdminShell me={state.me} onLogout={logout} />}

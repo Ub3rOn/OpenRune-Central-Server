@@ -25,7 +25,7 @@ export function SetupScreen({ onDone }: { onDone: (me: Me) => void }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (password !== repeat) {
-      setError("De wachtwoorden zijn niet gelijk.");
+      setError("The passwords do not match.");
       return;
     }
     setBusy(true);
@@ -43,22 +43,22 @@ export function SetupScreen({ onDone }: { onDone: (me: Me) => void }) {
     <form onSubmit={submit} className="mx-auto mt-16 max-w-md">
       <Card>
         <CardHeader>
-          <CardTitle>Eigenaar aanmaken</CardTitle>
+          <CardTitle>Create owner</CardTitle>
           <CardDescription>
-            Er is nog geen eigenaar. De setup-code staat in de log van Central ("Admin setup code"). Gebruik je
-            bestaande game-account met het juiste wachtwoord, of kies een nieuwe naam.
+            There is no owner yet. The setup code is in the Central log ("Admin setup code"). Use your existing
+            game account with its password, or choose a new name.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Field id="setup-code" label="Setup-code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
-          <Field id="setup-name" label="Accountnaam" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
-          <Field id="setup-pass" label="Wachtwoord" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
-          <Field id="setup-pass2" label="Wachtwoord herhalen" type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
+          <Field id="setup-code" label="Setup code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
+          <Field id="setup-name" label="Account name" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+          <Field id="setup-pass" label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          <Field id="setup-pass2" label="Repeat password" type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" />
           {error && <p className="text-sm text-destructive">{error}</p>}
         </CardContent>
         <CardFooter>
           <Button type="submit" disabled={busy || !code || !username || !password}>
-            {busy ? "Bezig…" : "Eigenaar aanmaken"}
+            {busy ? "Working…" : "Create owner"}
           </Button>
         </CardFooter>
       </Card>
@@ -89,17 +89,17 @@ export function LoginScreen({ onDone }: { onDone: (me: Me) => void }) {
     <form onSubmit={submit} className="mx-auto mt-16 max-w-md">
       <Card>
         <CardHeader>
-          <CardTitle>Inloggen</CardTitle>
-          <CardDescription>Log in met je game-account. Alleen moderators en hoger hebben toegang.</CardDescription>
+          <CardTitle>Log in</CardTitle>
+          <CardDescription>Log in with your game account. Only moderators and above have access.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Field id="login-name" label="Accountnaam" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
-          <Field id="login-pass" label="Wachtwoord" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <Field id="login-name" label="Account name" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+          <Field id="login-pass" label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
           {error && <p className="text-sm text-destructive">{error}</p>}
         </CardContent>
         <CardFooter>
           <Button type="submit" disabled={busy || !username || !password}>
-            {busy ? "Bezig…" : "Inloggen"}
+            {busy ? "Working…" : "Log in"}
           </Button>
         </CardFooter>
       </Card>

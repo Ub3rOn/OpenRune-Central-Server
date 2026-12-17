@@ -16,14 +16,14 @@ export function AuditTab() {
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   return (
     <div className="space-y-3">
-      <h2 className="text-lg font-semibold">Logboek</h2>
+      <h2 className="text-lg font-semibold">Audit log</h2>
       <Notice error={error} />
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Tijd</TableHead>
-            <TableHead>Door</TableHead>
-            <TableHead>Actie</TableHead>
+            <TableHead>Time</TableHead>
+            <TableHead>By</TableHead>
+            <TableHead>Action</TableHead>
             <TableHead>Account</TableHead>
             <TableHead>Details</TableHead>
           </TableRow>
@@ -42,13 +42,13 @@ export function AuditTab() {
       </Table>
       <div className="flex items-center gap-2 text-sm">
         <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-          Vorige
+          Previous
         </Button>
         <span>
-          Pagina {page} van {pages}
+          Page {page} of {pages}
         </span>
         <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>
-          Volgende
+          Next
         </Button>
       </div>
     </div>

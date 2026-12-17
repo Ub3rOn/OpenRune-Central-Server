@@ -58,19 +58,19 @@ export function RealmsTab({ me }: { me: Me }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Realms</h2>
-        {canEdit && <Button onClick={() => setEditing({ originalId: null, form: EMPTY })}>Nieuwe realm</Button>}
+        {canEdit && <Button onClick={() => setEditing({ originalId: null, form: EMPTY })}>New realm</Button>}
       </div>
-      <p className="text-sm text-muted-foreground">Wijzigingen aan een realm gelden pas na een herstart van de gameserver.</p>
+      <p className="text-sm text-muted-foreground">Realm changes take effect after the game server restarts.</p>
       <Notice error={error} info={info} />
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead>Id</TableHead>
-            <TableHead>Naam</TableHead>
+            <TableHead>Name</TableHead>
             <TableHead>Spawn</TableHead>
-            <TableHead>XP-rate</TableHead>
+            <TableHead>XP rate</TableHead>
             <TableHead>Dev</TableHead>
-            <TableHead>Registratie verplicht</TableHead>
+            <TableHead>Registration required</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -80,8 +80,8 @@ export function RealmsTab({ me }: { me: Me }) {
               <TableCell>{r.name}</TableCell>
               <TableCell className="font-mono text-xs">{r.spawnCoord}</TableCell>
               <TableCell>{r.playerXpRateInHundreds / 100}x</TableCell>
-              <TableCell>{r.devMode ? "ja" : ""}</TableCell>
-              <TableCell>{r.requireRegistration ? "ja" : "nee"}</TableCell>
+              <TableCell>{r.devMode ? "yes" : ""}</TableCell>
+              <TableCell>{r.requireRegistration ? "yes" : "no"}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -90,23 +90,23 @@ export function RealmsTab({ me }: { me: Me }) {
       {editing && form && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">{editing.originalId == null ? "Nieuwe realm" : `Realm ${editing.originalId}`}</CardTitle>
+            <CardTitle className="text-base">{editing.originalId == null ? "New realm" : `Realm ${editing.originalId}`}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <fieldset disabled={!canEdit || busy} className="grid gap-3 md:grid-cols-3">
               <FieldRow label="Realm id" htmlFor="r-id">
                 <Input id="r-id" type="number" value={form.realmId} onChange={(e) => set({ realmId: Number(e.target.value) })} />
               </FieldRow>
-              <FieldRow label="Naam" htmlFor="r-name">
+              <FieldRow label="Name" htmlFor="r-name">
                 <Input id="r-name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
               </FieldRow>
-              <FieldRow label="Omschrijving" htmlFor="r-desc">
+              <FieldRow label="Description" htmlFor="r-desc">
                 <Input id="r-desc" value={form.description ?? ""} onChange={(e) => set({ description: e.target.value })} />
               </FieldRow>
-              <FieldRow label="Loginbericht" htmlFor="r-msg">
+              <FieldRow label="Login message" htmlFor="r-msg">
                 <Input id="r-msg" value={form.loginMessage ?? ""} onChange={(e) => set({ loginMessage: e.target.value })} />
               </FieldRow>
-              <FieldRow label="Login-broadcast" htmlFor="r-bc">
+              <FieldRow label="Login broadcast" htmlFor="r-bc">
                 <Input id="r-bc" value={form.loginBroadcast ?? ""} onChange={(e) => set({ loginBroadcast: e.target.value })} />
               </FieldRow>
               <div />
@@ -117,17 +117,17 @@ export function RealmsTab({ me }: { me: Me }) {
                 <Input id="r-respawn" value={form.respawnCoord} onChange={(e) => set({ respawnCoord: e.target.value })} />
               </FieldRow>
               <div />
-              <FieldRow label="Speler-XP-rate (100 = 1x)" htmlFor="r-pxp">
+              <FieldRow label="Player XP rate (100 = 1x)" htmlFor="r-pxp">
                 <Input id="r-pxp" type="number" value={form.playerXpRateInHundreds} onChange={(e) => set({ playerXpRateInHundreds: Number(e.target.value) })} />
               </FieldRow>
-              <FieldRow label="Globale XP-rate (100 = 1x)" htmlFor="r-gxp">
+              <FieldRow label="Global XP rate (100 = 1x)" htmlFor="r-gxp">
                 <Input id="r-gxp" type="number" value={form.globalXpRateInHundreds} onChange={(e) => set({ globalXpRateInHundreds: Number(e.target.value) })} />
               </FieldRow>
             </fieldset>
             <div className="flex flex-wrap gap-4">
-              <CheckboxRow label="Dev-modus (iedereen admin in het spel)" disabled={!canEdit} checked={form.devMode} onChange={(v) => set({ devMode: v })} />
-              <CheckboxRow label="Registratie verplicht" disabled={!canEdit} checked={form.requireRegistration} onChange={(v) => set({ requireRegistration: v })} />
-              <CheckboxRow label="Display names automatisch" disabled={!canEdit} checked={form.autoAssignDisplayNames} onChange={(v) => set({ autoAssignDisplayNames: v })} />
+              <CheckboxRow label="Dev mode (everyone is admin in game)" disabled={!canEdit} checked={form.devMode} onChange={(v) => set({ devMode: v })} />
+              <CheckboxRow label="Registration required" disabled={!canEdit} checked={form.requireRegistration} onChange={(v) => set({ requireRegistration: v })} />
+              <CheckboxRow label="Assign display names automatically" disabled={!canEdit} checked={form.autoAssignDisplayNames} onChange={(v) => set({ autoAssignDisplayNames: v })} />
             </div>
             <div className="flex gap-2">
               {canEdit && (
@@ -136,12 +136,12 @@ export function RealmsTab({ me }: { me: Me }) {
                   onClick={async () => {
                     const ok =
                       editing.originalId == null
-                        ? await run(() => adminApi.createRealm(form), `Realm ${form.realmId} aangemaakt.`)
-                        : await run(() => adminApi.updateRealm(editing.originalId!, form), `Realm ${form.realmId} opgeslagen.`);
+                        ? await run(() => adminApi.createRealm(form), `Realm ${form.realmId} created.`)
+                        : await run(() => adminApi.updateRealm(editing.originalId!, form), `Realm ${form.realmId} saved.`);
                     if (ok) setEditing({ originalId: form.realmId, form });
                   }}
                 >
-                  Opslaan
+                  Save
                 </Button>
               )}
               {canEdit && editing.originalId != null && (
@@ -149,16 +149,16 @@ export function RealmsTab({ me }: { me: Me }) {
                   variant="destructive"
                   disabled={busy}
                   onClick={async () => {
-                    if (window.confirm(`Realm ${editing.originalId} verwijderen?`) && (await run(() => adminApi.deleteRealm(editing.originalId!), `Realm ${editing.originalId} verwijderd.`))) {
+                    if (window.confirm(`Delete realm ${editing.originalId}?`) && (await run(() => adminApi.deleteRealm(editing.originalId!), `Realm ${editing.originalId} deleted.`))) {
                       setEditing(null);
                     }
                   }}
                 >
-                  Verwijderen
+                  Delete
                 </Button>
               )}
               <Button variant="ghost" onClick={() => setEditing(null)}>
-                Sluiten
+                Close
               </Button>
             </div>
           </CardContent>

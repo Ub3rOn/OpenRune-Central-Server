@@ -9,7 +9,7 @@ const STAT_NAMES = [
   "Slayer", "Farming", "Runecrafting", "Hunter", "Construction", "Sailing",
 ];
 
-const INV_LABEL: Record<string, string> = { "inv.inv": "Inventaris", "inv.worn": "Uitrusting", "inv.bank": "Bank" };
+const INV_LABEL: Record<string, string> = { "inv.inv": "Inventory", "inv.worn": "Equipment", "inv.bank": "Bank" };
 
 export function SaveBlock({ accountId, characterId }: { accountId: number; characterId: number }) {
   const [save, setSave] = useState<SaveView | null>(null);
@@ -25,16 +25,16 @@ export function SaveBlock({ accountId, characterId }: { accountId: number; chara
     return <Notice error={error} />;
   }
   if (!save) {
-    return <p className="text-sm text-muted-foreground">Save laden…</p>;
+    return <p className="text-sm text-muted-foreground">Loading save…</p>;
   }
   if (!save.hasSave) {
-    return <p className="text-sm text-muted-foreground">Dit character heeft nog geen save.</p>;
+    return <p className="text-sm text-muted-foreground">This character has no save yet.</p>;
   }
   const total = save.stats.reduce((sum, s) => sum + s.baseLevel, 0);
   return (
     <div className="space-y-3">
       <p className="text-sm">
-        Positie {save.x}, {save.z} (plane {save.plane}) · run energy {Math.round(save.runEnergy / 100)}% · total level {total}
+        Position {save.x}, {save.z} (plane {save.plane}) · run energy {Math.round(save.runEnergy / 100)}% · total level {total}
       </p>
       <div className="grid gap-4 lg:grid-cols-2">
         <Table>
@@ -52,7 +52,7 @@ export function SaveBlock({ accountId, characterId }: { accountId: number; chara
                 <TableCell className="py-1 text-right">
                   {s.level === s.baseLevel ? s.baseLevel : `${s.level}/${s.baseLevel}`}
                 </TableCell>
-                <TableCell className="py-1 text-right font-mono text-xs">{s.xp.toLocaleString("nl-NL")}</TableCell>
+                <TableCell className="py-1 text-right font-mono text-xs">{s.xp.toLocaleString("en-GB")}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -64,7 +64,7 @@ export function SaveBlock({ accountId, characterId }: { accountId: number; chara
               <ul className="mt-1 max-h-48 overflow-auto font-mono text-xs">
                 {slots.map((s) => (
                   <li key={s.slot}>
-                    {s.slot}: {s.obj.replace(/^obj\./, "")} {s.count > 1 ? `× ${s.count.toLocaleString("nl-NL")}` : ""}
+                    {s.slot}: {s.obj.replace(/^obj\./, "")} {s.count > 1 ? `× ${s.count.toLocaleString("en-GB")}` : ""}
                   </li>
                 ))}
               </ul>

@@ -61,7 +61,7 @@ export function WorldsTab({ me }: { me: Me }) {
   const [realms, setRealms] = useState<RealmRow[]>([]);
   const [reboots, setReboots] = useState<RebootRow[]>([]);
   const [editing, setEditing] = useState<{ originalId: number | null; form: WorldInput } | null>(null);
-  const [newKey, setNewKey] = useState<string | null>(null);
+  const [shownKey, setShownKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,7 +97,7 @@ export function WorldsTab({ me }: { me: Me }) {
   };
 
   const openEdit = async (w: WorldRow) => {
-    setNewKey(null);
+    setShownKey(null);
     try {
       setEditing({ originalId: w.worldId, form: toInput(w, await adminApi.whitelist(w.worldId)) });
     } catch (e) {
@@ -110,8 +110,8 @@ export function WorldsTab({ me }: { me: Me }) {
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Worlds</h2>
         {canEdit && (
-          <Button onClick={() => { setNewKey(null); setEditing({ originalId: null, form: emptyWorld(realms[0]?.realmId ?? 1) }); }}>
-            Nieuwe world
+          <Button onClick={() => { setShownKey(null); setEditing({ originalId: null, form: emptyWorld(realms[0]?.realmId ?? 1) }); }}>
+            New world
           </Button>
         )}
       </div>
@@ -122,12 +122,12 @@ export function WorldsTab({ me }: { me: Me }) {
             <TableHead>Id</TableHead>
             <TableHead>Activity</TableHead>
             <TableHead>Host</TableHead>
-            <TableHead>Locatie</TableHead>
+            <TableHead>Location</TableHead>
             <TableHead>Realm</TableHead>
             <TableHead>Online</TableHead>
-            <TableHead>Aan</TableHead>
+            <TableHead>Enabled</TableHead>
             <TableHead>Key</TableHead>
-            <TableHead>Login-eisen</TableHead>
+            <TableHead>Login gates</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -142,9 +142,9 @@ export function WorldsTab({ me }: { me: Me }) {
                 {w.onlineCount}
                 {w.maxPlayers != null ? ` / ${w.maxPlayers}` : ""}
               </TableCell>
-              <TableCell>{w.enabled ? "ja" : "nee"}</TableCell>
-              <TableCell>{w.hasKey ? "ja" : "nee"}</TableCell>
-              <TableCell>{w.loginRestrictionsEnabled ? "ja" : ""}</TableCell>
+              <TableCell>{w.enabled ? "yes" : "no"}</TableCell>
+              <TableCell>{w.hasKey ? "yes" : "no"}</TableCell>
+              <TableCell>{w.loginRestrictionsEnabled ? "yes" : ""}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -158,30 +158,51 @@ export function WorldsTab({ me }: { me: Me }) {
           originalId={editing.originalId}
           initial={editing.form}
           realms={realms}
-          newKey={newKey}
+          shownKey={shownKey}
+          isOwner={me.rank === "OWNER"}
+          hasKey={worlds.find((w) => w.worldId === editing.originalId)?.hasKey ?? false}
           onCancel={() => setEditing(null)}
           onSave={async (form) => {
             const ok =
               editing.originalId == null
-                ? await run(() => adminApi.createWorld(form), `World ${form.worldId} aangemaakt.`)
-                : await run(() => adminApi.updateWorld(editing.originalId!, form), `World ${form.worldId} opgeslagen.`);
+                ? await run(() => adminApi.createWorld(form), `World ${form.worldId} created.`)
+                : await run(() => adminApi.updateWorld(editing.originalId!, form), `World ${form.worldId} saved.`);
             if (ok) {
               setEditing({ originalId: form.worldId, form });
             }
           }}
           onDelete={async () => {
-            if (editing.originalId != null && window.confirm(`World ${editing.originalId} verwijderen?`)) {
-              if (await run(() => adminApi.deleteWorld(editing.originalId!), `World ${editing.originalId} verwijderd.`)) {
+            if (editing.originalId != null && window.confirm(`Delete world ${editing.originalId}?`)) {
+              if (await run(() => adminApi.deleteWorld(editing.originalId!), `World ${editing.originalId} deleted.`)) {
                 setEditing(null);
               }
             }
           }}
+          onShowKey={async () => {
+            if (editing.originalId == null) return;
+            const id = editing.originalId;
+            setError(null);
+            setInfo(null);
+            try {
+              const view = await adminApi.worldKey(id);
+              setShownKey(view.worldKey);
+              if (!view.hasKey) setInfo(`World ${id} has no key.`);
+              else if (view.worldKey == null) setInfo("This key was set before Central kept keys readable. Generate a new key to see it.");
+            } catch (e) {
+              setError(errorText(e));
+            }
+          }}
           onGenerateKey={async () => {
             if (editing.originalId == null) return;
-            await run(async () => setNewKey((await adminApi.generateWorldKey(editing.originalId!)).worldKey), "Nieuwe world key gemaakt. Zet hem in game.yml van deze world; hij wordt maar één keer getoond.");
+            const id = editing.originalId;
+            if (!window.confirm(`Generate a new key for world ${id}? The game server of this world cannot connect until game.yml has the new key.`)) return;
+            await run(async () => setShownKey((await adminApi.generateWorldKey(id)).worldKey), `New key for world ${id}. Put it in game.yml (central.world-key) of this world and restart it.`);
           }}
           onClearKey={async () => {
-            if (editing.originalId != null) await run(() => adminApi.clearWorldKey(editing.originalId!), "World key gewist.");
+            if (editing.originalId == null) return;
+            const id = editing.originalId;
+            if (!window.confirm(`Clear the key of world ${id}? Central then refuses its game server until a new key is set.`)) return;
+            if (await run(() => adminApi.clearWorldKey(id), "World key cleared.")) setShownKey(null);
           }}
         />
       )}
@@ -198,10 +219,13 @@ function WorldForm(props: {
   originalId: number | null;
   initial: WorldInput;
   realms: RealmRow[];
-  newKey: string | null;
+  shownKey: string | null;
+  isOwner: boolean;
+  hasKey: boolean;
   onCancel: () => void;
   onSave: (form: WorldInput) => void;
   onDelete: () => void;
+  onShowKey: () => void;
   onGenerateKey: () => void;
   onClearKey: () => void;
 }) {
@@ -213,7 +237,7 @@ function WorldForm(props: {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">{props.originalId == null ? "Nieuwe world" : `World ${props.originalId}`}</CardTitle>
+        <CardTitle className="text-base">{props.originalId == null ? "New world" : `World ${props.originalId}`}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <fieldset disabled={disabled} className="grid gap-3 md:grid-cols-3">
@@ -226,7 +250,7 @@ function WorldForm(props: {
           <FieldRow label="Activity" htmlFor="w-act">
             <Input id="w-act" value={form.activity} onChange={(e) => set({ activity: e.target.value })} />
           </FieldRow>
-          <FieldRow label="Locatie" htmlFor="w-loc">
+          <FieldRow label="Location" htmlFor="w-loc">
             <NativeSelect id="w-loc" value={String(form.location)} onChange={(e) => set({ location: Number(e.target.value) })}>
               {WORLD_LOCATION_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -244,14 +268,14 @@ function WorldForm(props: {
               ))}
             </NativeSelect>
           </FieldRow>
-          <FieldRow label="Volgorde" htmlFor="w-sort">
+          <FieldRow label="Sort order" htmlFor="w-sort">
             <Input id="w-sort" type="number" value={form.sortOrder} onChange={(e) => set({ sortOrder: Number(e.target.value) })} />
           </FieldRow>
-          <FieldRow label="Max spelers (leeg = geen limiet)" htmlFor="w-max">
+          <FieldRow label="Max players (empty = no limit)" htmlFor="w-max">
             <Input id="w-max" type="number" value={form.maxPlayers ?? ""} onChange={(e) => set({ maxPlayers: e.target.value === "" ? null : Number(e.target.value) })} />
           </FieldRow>
           <div className="flex items-end">
-            <CheckboxRow label="World staat aan" checked={form.enabled} onChange={(v) => set({ enabled: v })} disabled={disabled} />
+            <CheckboxRow label="World enabled" checked={form.enabled} onChange={(v) => set({ enabled: v })} disabled={disabled} />
           </div>
         </fieldset>
 
@@ -281,7 +305,7 @@ function WorldForm(props: {
             <Input type="number" disabled={disabled || !form.loginGateMinLevelEnabled} value={form.loginMinTotalLevel} onChange={(e) => set({ loginMinTotalLevel: Number(e.target.value) })} />
           </div>
           <div className="space-y-2">
-            <CheckboxRow label="Minimum rang" checked={form.loginGateRightsEnabled} disabled={disabled} onChange={(v) => set({ loginGateRightsEnabled: v })} />
+            <CheckboxRow label="Minimum rank" checked={form.loginGateRightsEnabled} disabled={disabled} onChange={(v) => set({ loginGateRightsEnabled: v })} />
             <NativeSelect disabled={disabled || !form.loginGateRightsEnabled} value={form.loginMinRightsToken ?? "modlevel.admin"} onChange={(e) => set({ loginMinRightsToken: e.target.value })}>
               {RIGHTS_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -291,44 +315,52 @@ function WorldForm(props: {
             </NativeSelect>
           </div>
           <div className="space-y-2">
-            <CheckboxRow label="Alleen whitelist" checked={form.loginGateWhitelistEnabled} disabled={disabled} onChange={(v) => set({ loginGateWhitelistEnabled: v })} />
+            <CheckboxRow label="Whitelist only" checked={form.loginGateWhitelistEnabled} disabled={disabled} onChange={(v) => set({ loginGateWhitelistEnabled: v })} />
             <Textarea
               rows={3}
               disabled={disabled}
-              placeholder="Eén accountnaam per regel"
+              placeholder="One account name per line"
               value={form.whitelist.join("\n")}
               onChange={(e) => set({ whitelist: e.target.value.split(/\r?\n/) })}
             />
           </div>
         </div>
 
-        {props.newKey && (
+        {props.shownKey && (
           <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
-            Nieuwe world key (wordt niet opnieuw getoond): <code className="select-all font-mono">{props.newKey}</code>
+            World key: <code className="select-all break-all font-mono">{props.shownKey}</code>
+            <p className="mt-1 text-xs text-muted-foreground">Keep it secret: anyone with this key can run a game server as this world.</p>
           </div>
         )}
 
         <div className="flex flex-wrap gap-2">
           {props.canEdit && (
             <Button disabled={props.busy} onClick={() => props.onSave({ ...form, whitelist: form.whitelist.map((s) => s.trim()).filter(Boolean) })}>
-              Opslaan
+              Save
             </Button>
           )}
           {props.canEdit && props.originalId != null && (
             <>
+              {props.isOwner && props.hasKey && (
+                <Button variant="outline" disabled={props.busy} onClick={props.onShowKey}>
+                  Show key
+                </Button>
+              )}
               <Button variant="outline" disabled={props.busy} onClick={props.onGenerateKey}>
-                Nieuwe world key
+                {props.hasKey ? "Generate new key" : "Generate key"}
               </Button>
-              <Button variant="outline" disabled={props.busy} onClick={props.onClearKey}>
-                Key wissen
-              </Button>
+              {props.hasKey && (
+                <Button variant="outline" disabled={props.busy} onClick={props.onClearKey}>
+                  Clear key
+                </Button>
+              )}
               <Button variant="destructive" disabled={props.busy} onClick={props.onDelete}>
-                Verwijderen
+                Delete
               </Button>
             </>
           )}
           <Button variant="ghost" onClick={props.onCancel}>
-            Sluiten
+            Close
           </Button>
         </div>
       </CardContent>
@@ -345,7 +377,7 @@ function WorldPicker({ worlds, all, setAll, selected, setSelected }: {
 }) {
   return (
     <div className="space-y-1">
-      <CheckboxRow label="Alle worlds" checked={all} onChange={setAll} />
+      <CheckboxRow label="All worlds" checked={all} onChange={setAll} />
       {!all && (
         <div className="flex flex-wrap gap-3 pl-6">
           {worlds.map((w) => (
@@ -377,19 +409,19 @@ function RebootsCard({ canEdit, busy, worlds, reboots, run }: { canEdit: boolean
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Geplande reboots</CardTitle>
+        <CardTitle className="text-base">Scheduled reboots</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         {reboots.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Geen.</p>
+          <p className="text-sm text-muted-foreground">None.</p>
         ) : (
           <ul className="space-y-1 text-sm">
             {reboots.map((r) => (
               <li key={r.id} className="flex items-center gap-2">
-                {r.worldId == null ? "Alle worlds" : `World ${r.worldId}`} om {formatDate(r.rebootAt)} — {r.message} ({r.createdBy})
+                {r.worldId == null ? "All worlds" : `World ${r.worldId}`} at {formatDate(r.rebootAt)} — {r.message} ({r.createdBy})
                 {canEdit && (
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => adminApi.cancelReboot(r.id), `Reboot ${r.id} geannuleerd.`)}>
-                    Annuleren
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => adminApi.cancelReboot(r.id), `Reboot ${r.id} cancelled.`)}>
+                    Cancel
                   </Button>
                 )}
               </li>
@@ -399,18 +431,18 @@ function RebootsCard({ canEdit, busy, worlds, reboots, run }: { canEdit: boolean
         {canEdit && (
           <div className="grid gap-3 border-t pt-3 md:grid-cols-3">
             <WorldPicker worlds={worlds} all={all} setAll={setAll} selected={selected} setSelected={setSelected} />
-            <FieldRow label="Over (minuten)" htmlFor="rb-min">
+            <FieldRow label="In (minutes)" htmlFor="rb-min">
               <Input id="rb-min" type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
             </FieldRow>
-            <FieldRow label="Bericht" htmlFor="rb-msg">
+            <FieldRow label="Message" htmlFor="rb-msg">
               <Input id="rb-msg" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Scheduled reboot." />
             </FieldRow>
             <div>
               <Button
                 disabled={busy || !(Number(minutes) > 0)}
-                onClick={() => run(() => adminApi.scheduleReboot(all ? null : [...selected], Math.round(Number(minutes) * 60), message), "Reboot gepland.")}
+                onClick={() => run(() => adminApi.scheduleReboot(all ? null : [...selected], Math.round(Number(minutes) * 60), message), "Reboot scheduled.")}
               >
-                Reboot plannen
+                Schedule reboot
               </Button>
             </div>
           </div>
@@ -434,14 +466,14 @@ function BroadcastCard({ busy, worlds, run }: { busy: boolean; worlds: WorldRow[
       <CardContent className="grid gap-3 md:grid-cols-3">
         <WorldPicker worlds={worlds} all={all} setAll={setAll} selected={selected} setSelected={setSelected} />
         <div className="space-y-2 md:col-span-2">
-          <FieldRow label="Bericht" htmlFor="bc-msg">
+          <FieldRow label="Message" htmlFor="bc-msg">
             <Input id="bc-msg" value={message} onChange={(e) => setMessage(e.target.value)} />
           </FieldRow>
           <div className="grid gap-2 sm:grid-cols-2">
-            <FieldRow label="Link (optioneel)" htmlFor="bc-url">
+            <FieldRow label="Link (optional)" htmlFor="bc-url">
               <Input id="bc-url" value={url} onChange={(e) => setUrl(e.target.value)} />
             </FieldRow>
-            <FieldRow label="Icoon (optioneel)" htmlFor="bc-icon">
+            <FieldRow label="Icon (optional)" htmlFor="bc-icon">
               <Input id="bc-icon" value={icon} onChange={(e) => setIcon(e.target.value)} />
             </FieldRow>
           </div>
@@ -450,10 +482,10 @@ function BroadcastCard({ busy, worlds, run }: { busy: boolean; worlds: WorldRow[
           <Button
             disabled={busy || !message.trim()}
             onClick={async () => {
-              if (await run(() => adminApi.broadcast(all ? null : [...selected], message, url, icon), "Broadcast verstuurd.")) setMessage("");
+              if (await run(() => adminApi.broadcast(all ? null : [...selected], message, url, icon), "Broadcast sent.")) setMessage("");
             }}
           >
-            Versturen
+            Send
           </Button>
         </div>
       </CardContent>

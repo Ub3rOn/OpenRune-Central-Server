@@ -23,10 +23,10 @@ import { FieldRow, NativeSelect, Notice } from "./ui";
 
 const KINDS: { value: string; label: string }[] = [
   { value: "mute", label: "Mute" },
-  { value: "temp_mute", label: "Tijdelijke mute" },
+  { value: "temp_mute", label: "Temporary mute" },
   { value: "kick", label: "Kick" },
   { value: "ban", label: "Ban" },
-  { value: "temp_ban", label: "Tijdelijke ban" },
+  { value: "temp_ban", label: "Temporary ban" },
   { value: "locked", label: "Lock" },
 ];
 
@@ -62,20 +62,20 @@ export function AccountsTab({ me }: { me: Me }) {
           search(query, 1);
         }}
       >
-        <FieldRow label="Zoeken op accountnaam" htmlFor="acct-search">
+        <FieldRow label="Search by account name" htmlFor="acct-search">
           <Input id="acct-search" value={query} onChange={(e) => setQuery(e.target.value)} className="w-64" />
         </FieldRow>
-        <Button type="submit">Zoeken</Button>
+        <Button type="submit">Search</Button>
       </form>
       <Notice error={error} />
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead className="w-20">Id</TableHead>
-            <TableHead>Naam</TableHead>
-            <TableHead>Rang</TableHead>
-            <TableHead>Aangemaakt</TableHead>
-            <TableHead>Laatst ingelogd</TableHead>
+            <TableHead>Name</TableHead>
+            <TableHead>Rank</TableHead>
+            <TableHead>Created</TableHead>
+            <TableHead>Last login</TableHead>
             <TableHead>Online</TableHead>
           </TableRow>
         </TableHeader>
@@ -87,20 +87,20 @@ export function AccountsTab({ me }: { me: Me }) {
               <TableCell>{RANK_LABEL[a.rank]}</TableCell>
               <TableCell className="text-xs">{formatDate(a.createdAt)}</TableCell>
               <TableCell className="text-xs">{formatDate(a.lastLogin)}</TableCell>
-              <TableCell>{a.online ? "ja" : ""}</TableCell>
+              <TableCell>{a.online ? "yes" : ""}</TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
       <div className="flex items-center gap-2 text-sm">
         <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => { setPage(page - 1); search(query, page - 1); }}>
-          Vorige
+          Previous
         </Button>
         <span>
-          Pagina {page} van {pages} ({list?.total ?? 0} accounts)
+          Page {page} of {pages} ({list?.total ?? 0} accounts)
         </span>
         <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => { setPage(page + 1); search(query, page + 1); }}>
-          Volgende
+          Next
         </Button>
       </div>
       {selected != null && <AccountDetailPanel key={selected} me={me} accountId={selected} onChanged={() => search(query, page)} />}
@@ -160,10 +160,11 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
   };
 
   if (!detail) {
-    return <Notice error={error} info={error ? null : "Account laden…"} />;
+    return <Notice error={error} info={error ? null : "Loading account…"} />;
   }
   const target = detail.account.rank;
   const mayAct = canActOn(me.rank, target);
+  const mayPunish = mayAct && target !== "OWNER";
   const isAdmin = rankAtLeast(me.rank, "ADMIN");
   const charName = (id: number | null) => detail.characters.find((c) => c.id === id)?.displayName ?? `#${id}`;
 
@@ -180,7 +181,7 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
         {isAdmin && mayAct && (
           <div className="grid gap-4 md:grid-cols-2">
             <div className="flex items-end gap-2">
-              <FieldRow label="Rang" htmlFor="acct-rank">
+              <FieldRow label="Rank" htmlFor="acct-rank">
                 <NativeSelect id="acct-rank" value={rank} onChange={(e) => setRank(e.target.value as Rank)}>
                   {[...new Set<Rank>([target, ...rankOptions(me.rank)])].map((r) => (
                     <option key={r} value={r} disabled={!rankOptions(me.rank).includes(r)}>
@@ -189,24 +190,24 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                   ))}
                 </NativeSelect>
               </FieldRow>
-              <Button disabled={busy || rank === target} onClick={() => run(() => adminApi.setRank(accountId, rank), `Rang gewijzigd naar ${RANK_LABEL[rank]}.`)}>
-                Opslaan
+              <Button disabled={busy || rank === target} onClick={() => run(() => adminApi.setRank(accountId, rank), `Rank changed to ${RANK_LABEL[rank]}.`)}>
+                Save
               </Button>
             </div>
             <div className="flex items-end gap-2">
-              <FieldRow label="Nieuw wachtwoord" htmlFor="acct-pass">
+              <FieldRow label="New password" htmlFor="acct-pass">
                 <Input id="acct-pass" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
               </FieldRow>
               <Button
                 disabled={busy || password.length < 6}
-                onClick={() => run(() => adminApi.resetPassword(accountId, password).then(() => setPassword("")), "Wachtwoord gewijzigd; open beheersessies van dit account zijn beëindigd.")}
+                onClick={() => run(() => adminApi.resetPassword(accountId, password).then(() => setPassword("")), "Password changed; open panel sessions of this account were ended.")}
               >
-                Wachtwoord zetten
+                Set password
               </Button>
             </div>
           </div>
         )}
-        {!mayAct && <p className="text-sm text-muted-foreground">Dit account heeft een gelijke of hogere rang dan jij; je kunt het alleen bekijken.</p>}
+        {!mayAct && <p className="text-sm text-muted-foreground">This account has an equal or higher rank than you; you can only view it.</p>}
 
         <section className="space-y-2">
           <h3 className="font-medium">Characters</h3>
@@ -215,8 +216,8 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
               <TableRow>
                 <TableHead>Id</TableHead>
                 <TableHead>Display name</TableHead>
-                <TableHead>Laatst ingelogd</TableHead>
-                <TableHead>Online op</TableHead>
+                <TableHead>Last login</TableHead>
+                <TableHead>Online on</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -241,14 +242,14 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                   ))}
                 </NativeSelect>
               </FieldRow>
-              <FieldRow label="Nieuwe display name" htmlFor="name-new">
+              <FieldRow label="New display name" htmlFor="name-new">
                 <Input id="name-new" value={newName} onChange={(e) => setNewName(e.target.value)} />
               </FieldRow>
               <Button
                 disabled={busy || nameChar == null || !newName.trim()}
-                onClick={() => run(() => adminApi.setDisplayName(accountId, nameChar!, newName).then(() => setNewName("")), `Display name van ${charName(nameChar)} gewijzigd.`)}
+                onClick={() => run(() => adminApi.setDisplayName(accountId, nameChar!, newName).then(() => setNewName("")), `Display name of ${charName(nameChar)} changed.`)}
               >
-                Wijzigen
+                Change
               </Button>
             </div>
           )}
@@ -256,23 +257,23 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
 
         {saveChar != null && (
           <section className="space-y-2">
-            <h3 className="font-medium">Save van {charName(saveChar)}</h3>
+            <h3 className="font-medium">Save of {charName(saveChar)}</h3>
             <SaveBlock accountId={accountId} characterId={saveChar} />
           </section>
         )}
 
         <section className="space-y-2">
-          <h3 className="font-medium">Straffen</h3>
+          <h3 className="font-medium">Punishments</h3>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Id</TableHead>
-                <TableHead>Soort</TableHead>
-                <TableHead>Op</TableHead>
-                <TableHead>Gegeven</TableHead>
-                <TableHead>Tot</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>On</TableHead>
+                <TableHead>Issued</TableHead>
+                <TableHead>Until</TableHead>
                 <TableHead>Door</TableHead>
-                <TableHead>Reden</TableHead>
+                <TableHead>Reason</TableHead>
                 <TableHead>Status</TableHead>
               </TableRow>
             </TableHeader>
@@ -287,12 +288,12 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                   <TableCell>{p.issuedBy}</TableCell>
                   <TableCell className="max-w-[220px] truncate">{p.reason}</TableCell>
                   <TableCell>
-                    {mayAct ? (
+                    {mayPunish ? (
                       <NativeSelect
                         value={p.status}
                         disabled={busy}
                         className="h-7 w-28"
-                        onChange={(e) => run(() => adminApi.setPunishmentStatus(p.id, e.target.value), `Straf ${p.id} is nu ${e.target.value}.`)}
+                        onChange={(e) => run(() => adminApi.setPunishmentStatus(p.id, e.target.value), `Punishment ${p.id} is now ${e.target.value}.`)}
                       >
                         <option value="active">active</option>
                         <option value="inactive">inactive</option>
@@ -306,9 +307,10 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
               ))}
             </TableBody>
           </Table>
-          {mayAct && (
+          {mayAct && !mayPunish && <p className="text-sm text-muted-foreground">Owners cannot be punished.</p>}
+          {mayPunish && (
             <div className="grid gap-3 rounded-md border p-3 md:grid-cols-3">
-              <FieldRow label="Soort" htmlFor="pun-kind">
+              <FieldRow label="Type" htmlFor="pun-kind">
                 <NativeSelect id="pun-kind" value={pun.kind} onChange={(e) => setPun({ ...pun, kind: e.target.value })}>
                   {KINDS.map((k) => (
                     <option key={k.value} value={k.value}>
@@ -317,7 +319,7 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                   ))}
                 </NativeSelect>
               </FieldRow>
-              <FieldRow label="Geldt voor" htmlFor="pun-scope">
+              <FieldRow label="Applies to" htmlFor="pun-scope">
                 <NativeSelect
                   id="pun-scope"
                   value={pun.scope === "account" ? "account" : String(pun.characterId)}
@@ -325,7 +327,7 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                     setPun(e.target.value === "account" ? { ...pun, scope: "account", characterId: null } : { ...pun, scope: "character", characterId: Number(e.target.value) })
                   }
                 >
-                  <option value="account">Hele account</option>
+                  <option value="account">Whole account</option>
                   {detail.characters.map((c) => (
                     <option key={c.id} value={c.id}>
                       Character {c.displayName ?? `#${c.id}`}
@@ -333,7 +335,7 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                   ))}
                 </NativeSelect>
               </FieldRow>
-              <FieldRow label="Tot (alleen tijdelijk)" htmlFor="pun-exp">
+              <FieldRow label="Until (temporary only)" htmlFor="pun-exp">
                 <Input
                   id="pun-exp"
                   type="datetime-local"
@@ -343,14 +345,14 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                 />
               </FieldRow>
               <div className="md:col-span-3">
-                <FieldRow label="Reden" htmlFor="pun-reason">
+                <FieldRow label="Reason" htmlFor="pun-reason">
                   <Input id="pun-reason" value={pun.reason} onChange={(e) => setPun({ ...pun, reason: e.target.value })} />
                 </FieldRow>
               </div>
-              <FieldRow label="Publieke notitie" htmlFor="pun-pub">
+              <FieldRow label="Public note" htmlFor="pun-pub">
                 <Textarea id="pun-pub" rows={2} value={pun.publicNotes} onChange={(e) => setPun({ ...pun, publicNotes: e.target.value })} />
               </FieldRow>
-              <FieldRow label="Interne notitie" htmlFor="pun-priv">
+              <FieldRow label="Internal note" htmlFor="pun-priv">
                 <Textarea id="pun-priv" rows={2} value={pun.privateNotes} onChange={(e) => setPun({ ...pun, privateNotes: e.target.value })} />
               </FieldRow>
               <div className="flex items-end">
@@ -360,10 +362,10 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                   onClick={() => {
                     const { expiresLocal, ...request } = pun;
                     const expiresAt = pun.kind.startsWith("temp_") && expiresLocal ? new Date(expiresLocal).getTime() : null;
-                    void run(() => adminApi.punish(accountId, { ...request, expiresAt }), "Straf gegeven.");
+                    void run(() => adminApi.punish(accountId, { ...request, expiresAt }), "Punishment issued.");
                   }}
                 >
-                  Straf geven
+                  Punish
                 </Button>
               </div>
             </div>
@@ -371,14 +373,14 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
         </section>
 
         <section className="space-y-2">
-          <h3 className="font-medium">Gamesessies</h3>
+          <h3 className="font-medium">Game sessions</h3>
           {detail.sessions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Geen.</p>
+            <p className="text-sm text-muted-foreground">None.</p>
           ) : (
             <ul className="text-sm">
               {detail.sessions.map((s) => (
                 <li key={s.id}>
-                  World {s.worldId ?? "?"} · sinds {formatDate(s.createdAt)} · laatst gezien {formatDate(s.lastSeenAt)}
+                  World {s.worldId ?? "?"} · since {formatDate(s.createdAt)} · last seen {formatDate(s.lastSeenAt)}
                 </li>
               ))}
             </ul>

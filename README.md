@@ -196,9 +196,11 @@ The admin panel ([`openrune-central-admin-web`](openrune-central-admin-web)) tal
 
 Acting on another account needs a strictly higher rank (owners excepted). The game sees an owner as an administrator.
 
-**First start.** While no account has the `OWNER` token, Central logs `Admin setup code: XXXX-XXXX` at startup. The panel then shows "Eigenaar aanmaken": enter that code with a new account name, or with an existing game account and its correct password, and that account becomes the owner.
+**First start.** While no account has the `OWNER` token, Central logs `Admin setup code: XXXX-XXXX` at startup. The panel then shows "Create owner": enter that code with a new account name, or with an existing game account and its correct password, and that account becomes the owner.
 
-Sessions are a cookie (`or_admin`, HttpOnly, SameSite=Strict) that expires after 60 minutes idle and 12 hours at most. Five failed logins per name or IP within five minutes block that name or IP for a minute. Every change is written to `admin_audit_log` and shown in the "Logboek" tab.
+Sessions are a cookie (`or_admin`, HttpOnly, SameSite=Strict) that expires after 60 minutes idle and 12 hours at most. Five failed logins per name or IP within five minutes block that name or IP for a minute; five wrong setup codes block setup for a minute. Every change is written to `admin_audit_log` and shown in the "Audit log" tab.
+
+**World keys.** Administrators generate or clear a world's key on the Worlds tab. Central stores the SHA-256 that the world link checks, and since V31 also the key itself in `worlds.world_key_plain`, so an owner can show it again later ("Show key"). A key set before V31 exists only as its hash; generate a new one to see it. Every view is logged.
 
 For development, run Central and `npm run dev` in `openrune-central-admin-web`; Vite proxies `/api` to `CENTRAL_URL` (default `http://127.0.0.1:8080`).
 

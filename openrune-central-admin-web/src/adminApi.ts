@@ -1,10 +1,10 @@
 export type Rank = "PLAYER" | "MOD" | "ADMIN" | "OWNER";
 
 export const RANK_LABEL: Record<Rank, string> = {
-  PLAYER: "Speler",
+  PLAYER: "Player",
   MOD: "Moderator",
   ADMIN: "Administrator",
-  OWNER: "Eigenaar",
+  OWNER: "Owner",
 };
 
 const RANK_LEVEL: Record<Rank, number> = { PLAYER: 0, MOD: 1, ADMIN: 2, OWNER: 3 };
@@ -192,6 +192,7 @@ export const adminApi = {
   createWorld: (input: WorldInput) => api<Ok>("POST", "/worlds", input),
   updateWorld: (worldId: number, input: WorldInput) => api<Ok>("PUT", `/worlds/${worldId}`, input),
   deleteWorld: (worldId: number) => api<Ok>("DELETE", `/worlds/${worldId}`),
+  worldKey: (worldId: number) => api<{ hasKey: boolean; worldKey: string | null }>("GET", `/worlds/${worldId}/key`),
   generateWorldKey: (worldId: number) => api<{ worldKey: string }>("POST", `/worlds/${worldId}/key`),
   clearWorldKey: (worldId: number) => api<Ok>("DELETE", `/worlds/${worldId}/key`),
   reboots: () => api<RebootRow[]>("GET", "/reboots"),
@@ -214,5 +215,5 @@ export function formatDate(iso: string | null | undefined): string {
     return "—";
   }
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("nl-NL");
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("en-GB");
 }
