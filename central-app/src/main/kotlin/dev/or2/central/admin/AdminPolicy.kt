@@ -15,6 +15,8 @@ sealed interface AdminAction {
 
     data object ViewAudit : AdminAction
 
+    data object ViewWorldKey : AdminAction
+
     data class ChangeRank(val to: AdminRank) : AdminAction
 }
 
@@ -25,9 +27,9 @@ sealed interface PolicyResult {
 }
 
 object AdminPolicy {
-    private val NOT_ALLOWED = PolicyResult.Denied(403, "Dat mag jouw rang niet")
-    private val TARGET_TOO_HIGH = PolicyResult.Denied(403, "Dit account heeft een gelijke of hogere rang dan jij")
-    private val LAST_OWNER = PolicyResult.Denied(409, "Er moet minstens één eigenaar blijven")
+    private val NOT_ALLOWED = PolicyResult.Denied(403, "Your rank is not allowed to do that")
+    private val TARGET_TOO_HIGH = PolicyResult.Denied(403, "This account has an equal or higher rank than you")
+    private val LAST_OWNER = PolicyResult.Denied(409, "At least one owner must remain")
 
     fun check(actor: AdminRank, action: AdminAction, target: AdminRank? = null, ownerCount: Int = 1): PolicyResult {
         if (!actor.isAtLeast(minimumRank(action))) return NOT_ALLOWED
@@ -54,5 +56,6 @@ object AdminPolicy {
             AdminAction.ChangeDisplayName, AdminAction.ResetPassword, AdminAction.EditWorlds,
             AdminAction.ViewAudit, is AdminAction.ChangeRank,
             -> AdminRank.ADMIN
+            AdminAction.ViewWorldKey -> AdminRank.OWNER
         }
 }

@@ -47,7 +47,7 @@ class AccountAdminServiceTest {
     @Test
     fun lastOwnerCannotDemoteSelf() {
         val owner = principal("Boss", "ADMINISTRATOR,OWNER")
-        assertEquals(AdminResult.Fail(409, "Er moet minstens één eigenaar blijven"), service.changeRank(owner, owner.accountId, AdminRank.ADMIN))
+        assertEquals(AdminResult.Fail(409, "At least one owner must remain"), service.changeRank(owner, owner.accountId, AdminRank.ADMIN))
         assertEquals("ADMINISTRATOR,OWNER", AdminTestDb.rightsOf(owner.accountId))
     }
 
@@ -239,5 +239,13 @@ class AccountAdminServiceTest {
         AdminTestDb.scalarLong("INSERT INTO main.character_progress (character_id, level) VALUES (?, 2) RETURNING 1", char)
         val detail = assertIs<AdminResult.Ok<AccountDetail>>(service.detail(mod, target)).value
         assertEquals(2, detail.characters.single().plane)
+    }
+
+    @Test
+    fun punishmentNeedsAReason() {
+        val mod = principal("Helper", "MOD")
+        val target = AdminTestDb.insertAccount("Player", "x", "")
+        assertEquals(400, assertIs<AdminResult.Fail>(service.punish(mod, target, PunishRequest(scope = "account", kind = "ban", reason = "  "))).status)
+        assertEquals(0, AdminTestDb.scalarLong("SELECT count(*) FROM punishments"))
     }
 }

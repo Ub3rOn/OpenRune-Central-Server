@@ -87,19 +87,19 @@ class AccountAdminService(
         dataSource.inAdminTransaction { conn ->
             val target = lockAccount(conn, accountId)
             requireAllowed(AdminPolicy.check(actor.rank, AdminAction.ChangeDisplayName, AdminRank.fromRightsColumn(target.rights)))
-            if (conn.queryOne("character_belongs_to_account", characterId, accountId) { true } == null) fail(404, "Character niet gevonden")
+            if (conn.queryOne("character_belongs_to_account", characterId, accountId) { true } == null) fail(404, "Character not found")
             val sanitized =
                 when (val r = DisplayNamePolicy.validateStaffPanelFormat(displayName, badWordRoots())) {
                     is DisplayNameStaffResult.Accepted -> r.sanitized
-                    is DisplayNameStaffResult.InvalidFormat -> fail(400, "Deze naam is niet toegestaan")
+                    is DisplayNameStaffResult.InvalidFormat -> fail(400, "This name is not allowed")
                 }
             if (conn.queryOne("display_name_taken_by_other_character", sanitized, characterId) { true } != null ||
                 conn.queryOne("display_name_taken_as_other_login", sanitized, accountId) { true } != null
             ) {
-                fail(409, "Deze naam is al in gebruik")
+                fail(409, "This name is already in use")
             }
             if (conn.queryOne("display_name_hold_active", sanitized, characterId) { true } != null) {
-                fail(409, "Deze naam is nog gereserveerd na een eerdere naamswijziging")
+                fail(409, "This name is still reserved after an earlier name change")
             }
             val oldName =
                 try {
@@ -107,7 +107,7 @@ class AccountAdminService(
                         it.getString("old_name")
                     }
                 } catch (e: SQLException) {
-                    if (e.sqlState == UNIQUE_VIOLATION) fail(409, "Deze naam is al in gebruik") else throw e
+                    if (e.sqlState == UNIQUE_VIOLATION) fail(409, "This name is already in use") else throw e
                 }
             audit(conn, actor, "character.display_name", accountId) {
                 put("characterId", JsonPrimitive(characterId))
@@ -126,8 +126,8 @@ class AccountAdminService(
             requireAllowed(AdminPolicy.check(actor.rank, AdminAction.Punish, AdminRank.fromRightsColumn(target.rights)))
             val characterId =
                 if (request.scope == "character") {
-                    val id = request.characterId ?: fail(400, "Kies een character")
-                    if (conn.queryOne("character_belongs_to_account", id, accountId) { true } == null) fail(400, "Character hoort niet bij dit account")
+                    val id = request.characterId ?: fail(400, "Choose a character")
+                    if (conn.queryOne("character_belongs_to_account", id, accountId) { true } == null) fail(400, "Character does not belong to this account")
                     id
                 } else {
                     null
@@ -158,9 +158,9 @@ class AccountAdminService(
     }
 
     fun setPunishmentStatus(actor: AdminPrincipal, punishmentId: Long, status: String): AdminResult<OkResult> {
-        if (status !in STATUSES) return AdminResult.Fail(400, "Onbekende status")
+        if (status !in STATUSES) return AdminResult.Fail(400, "Unknown status")
         return dataSource.inAdminTransaction { conn ->
-            val accountId = conn.queryOne("punishment_target_account", punishmentId) { it.longOrNull("account_id") } ?: fail(404, "Punishment niet gevonden")
+            val accountId = conn.queryOne("punishment_target_account", punishmentId) { it.longOrNull("account_id") } ?: fail(404, "Punishment not found")
             val target = lockAccount(conn, accountId)
             requireAllowed(AdminPolicy.check(actor.rank, AdminAction.Punish, AdminRank.fromRightsColumn(target.rights)))
             conn.update("punishment_update_status", status, punishmentId)
@@ -174,12 +174,13 @@ class AccountAdminService(
 
     private fun validate(request: PunishRequest): AdminResult.Fail? =
         when {
-            request.scope !in SCOPES -> AdminResult.Fail(400, "Onbekende scope")
-            request.kind !in KINDS -> AdminResult.Fail(400, "Onbekend soort straf")
+            request.scope !in SCOPES -> AdminResult.Fail(400, "Unknown scope")
+            request.kind !in KINDS -> AdminResult.Fail(400, "Unknown punishment type")
+            request.reason.isBlank() -> AdminResult.Fail(400, "A reason is required")
             request.kind.startsWith("temp_") && (request.expiresAt == null || request.expiresAt <= System.currentTimeMillis()) ->
-                AdminResult.Fail(400, "Een tijdelijke straf heeft een einddatum in de toekomst nodig")
+                AdminResult.Fail(400, "A temporary punishment needs an end date in the future")
             request.reason.length > MAX_TEXT || (request.publicNotes?.length ?: 0) > MAX_TEXT || (request.privateNotes?.length ?: 0) > MAX_TEXT ->
-                AdminResult.Fail(400, "Tekst is te lang")
+                AdminResult.Fail(400, "Text is too long")
             else -> null
         }
 
@@ -187,7 +188,7 @@ class AccountAdminService(
 
     private fun lockAccount(conn: Connection, accountId: Long): LockedAccount =
         conn.queryOne("account_by_id_for_update", accountId) { LockedAccount(it.getLong("id"), it.getString("username"), it.getString("rights")) }
-            ?: fail(404, "Account niet gevonden")
+            ?: fail(404, "Account not found")
 
     /** Serialises owner changes so two concurrent demotions can't both pass the last-owner check. */
     private fun ownerCountLocked(conn: Connection): Int {
@@ -204,7 +205,7 @@ class AccountAdminService(
     }
 
     companion object {
-        private val NOT_FOUND = AdminResult.Fail(404, "Account niet gevonden")
+        private val NOT_FOUND = AdminResult.Fail(404, "Account not found")
         private val SCOPES = setOf("account", "character")
         private val KINDS = setOf("ban", "temp_ban", "mute", "temp_mute", "locked", "kick")
         private val BLOCKING_KINDS = setOf("ban", "temp_ban", "locked")

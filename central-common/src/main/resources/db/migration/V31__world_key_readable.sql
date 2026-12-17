@@ -1,0 +1,1 @@
+ALTER TABLE worlds ADD COLUMN IF NOT EXISTS world_key_plain TEXT NULL;

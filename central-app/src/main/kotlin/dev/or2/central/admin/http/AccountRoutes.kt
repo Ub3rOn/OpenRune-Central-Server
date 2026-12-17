@@ -36,9 +36,18 @@ internal suspend fun RoutingContext.staff(deps: AdminRouteDeps, block: suspend (
 
 internal suspend fun RoutingContext.idParam(name: String): Long? =
     call.longParam(name) ?: run {
-        call.respondError(400, "Ongeldig id")
+        call.respondError(400, "Invalid id")
         null
     }
+
+internal suspend fun RoutingContext.intIdParam(name: String): Int? {
+    val id = call.longParam(name)
+    if (id == null || id !in Int.MIN_VALUE..Int.MAX_VALUE) {
+        call.respondError(400, "Invalid id")
+        return null
+    }
+    return id.toInt()
+}
 
 fun Route.accountRoutes(deps: AdminRouteDeps) {
     get("/accounts") {
@@ -69,7 +78,7 @@ fun Route.accountRoutes(deps: AdminRouteDeps) {
         staff(deps) { actor ->
             val id = idParam("id") ?: return@staff
             val body = call.readBody<RankRequest>() ?: return@staff
-            val rank = AdminRank.entries.firstOrNull { it.name == body.rank } ?: return@staff call.respondError(400, "Onbekende rang")
+            val rank = AdminRank.entries.firstOrNull { it.name == body.rank } ?: return@staff call.respondError(400, "Unknown rank")
             call.respondResult(deps.accounts.changeRank(actor, id, rank))
         }
     }

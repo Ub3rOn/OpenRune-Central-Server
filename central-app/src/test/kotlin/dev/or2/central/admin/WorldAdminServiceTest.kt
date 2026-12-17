@@ -164,4 +164,50 @@ class WorldAdminServiceTest {
         val page = AdminAuditRepository(ds).page(1, 10)
         assertEquals(listOf("world.delete", "world.create", "realm.create"), page.items.map { it.action })
     }
+
+    private fun owner() = AdminPrincipal(AdminTestDb.insertAccount("Boss", "x", "ADMINISTRATOR,OWNER"), "Boss", AdminRank.OWNER, "x")
+
+    @Test
+    fun ownerCanReadTheCurrentKey() {
+        val owner = owner()
+        worlds.create(admin, world(1))
+        val key = assertIs<AdminResult.Ok<WorldKey>>(worlds.generateKey(admin, 1)).value.worldKey
+        assertEquals(WorldKeyView(hasKey = true, worldKey = key), assertIs<AdminResult.Ok<WorldKeyView>>(worlds.viewKey(owner, 1)).value)
+        assertEquals(403, assertIs<AdminResult.Fail>(worlds.viewKey(admin, 1)).status)
+        assertIs<AdminResult.Ok<*>>(worlds.clearKey(admin, 1))
+        assertEquals(WorldKeyView(hasKey = false, worldKey = null), assertIs<AdminResult.Ok<WorldKeyView>>(worlds.viewKey(owner, 1)).value)
+        assertEquals(2, audit("world.key_view"))
+    }
+
+    @Test
+    fun keySetOnlyAsHashIsUnknownToTheOwner() {
+        val owner = owner()
+        worlds.create(admin, world(1))
+        AdminTestDb.scalarLong("UPDATE worlds SET world_key_sha256 = decode('00ff', 'hex') WHERE world_id = 1 RETURNING world_id")
+        assertEquals(WorldKeyView(hasKey = true, worldKey = null), assertIs<AdminResult.Ok<WorldKeyView>>(worlds.viewKey(owner, 1)).value)
+    }
+
+    @Test
+    fun renamedWorldKeepsItsReadableKey() {
+        val owner = owner()
+        worlds.create(admin, world(1))
+        val key = assertIs<AdminResult.Ok<WorldKey>>(worlds.generateKey(admin, 1)).value.worldKey
+        assertIs<AdminResult.Ok<*>>(worlds.update(admin, 1, world(2)))
+        assertEquals(key, assertIs<AdminResult.Ok<WorldKeyView>>(worlds.viewKey(owner, 2)).value.worldKey)
+    }
+
+    @Test
+    fun worldWithUnknownRealmIs400() {
+        assertEquals(400, assertIs<AdminResult.Fail>(worlds.create(admin, world(1, realmId = 7))).status)
+        worlds.create(admin, world(1))
+        assertEquals(400, assertIs<AdminResult.Fail>(worlds.update(admin, 1, world(1, realmId = 7))).status)
+    }
+
+    @Test
+    fun tooLongRebootMessageIsRefused() {
+        worlds.create(admin, world(1))
+        val request = RebootRequest(worldIds = listOf(1), delaySeconds = 60, message = "x".repeat(501))
+        assertEquals(400, assertIs<AdminResult.Fail>(worlds.scheduleReboot(admin, request)).status)
+        assertEquals(0, AdminTestDb.scalarLong("SELECT count(*) FROM world_reboot_schedules"))
+    }
 }

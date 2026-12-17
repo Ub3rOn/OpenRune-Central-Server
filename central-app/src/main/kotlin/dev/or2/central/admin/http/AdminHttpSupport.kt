@@ -51,7 +51,7 @@ suspend fun ApplicationCall.requireWrite(): Boolean {
     if (method == HttpMethod.Get || method == HttpMethod.Head) return true
     val jsonBody = request.contentType().withoutParameters().match(ContentType.Application.Json)
     if (!jsonBody || request.header(ADMIN_HEADER) != "1") {
-        respondError(403, "Ongeldig verzoek")
+        respondError(403, "Invalid request")
         return false
     }
     return true
@@ -61,7 +61,7 @@ suspend fun <T> ApplicationCall.readBody(serializer: KSerializer<T>): T? =
     try {
         adminJson.decodeFromString(serializer, receiveText())
     } catch (e: Exception) {
-        respondError(400, "Ongeldige invoer")
+        respondError(400, "Invalid input")
         null
     }
 
@@ -71,7 +71,7 @@ suspend fun ApplicationCall.requirePrincipal(deps: AdminRouteDeps): AdminPrincip
     val token = request.cookies[ADMIN_COOKIE]
     val principal = token?.let { deps.sessions.resolve(it) }
     if (principal == null) {
-        respondError(401, "Niet ingelogd")
+        respondError(401, "Not logged in")
     }
     return principal
 }

@@ -35,9 +35,14 @@ class AdminAuthService(
     }
 
     fun setup(code: String, username: String, password: String, ip: String?, userAgent: String?): AuthResult {
-        if (!setupCode.matches(code)) return WRONG_CODE
+        val throttleIp = ip ?: "unknown"
+        if (throttle.isBlocked(SETUP_THROTTLE_NAME, throttleIp)) return THROTTLED
+        if (!setupCode.matches(code)) {
+            throttle.recordFailure(SETUP_THROTTLE_NAME, throttleIp)
+            return WRONG_CODE
+        }
         if (password.length > MAX_PASSWORD) return INVALID
-        val canonical = canonicalName(username) ?: return AuthResult.Fail(400, "Deze naam is niet toegestaan")
+        val canonical = canonicalName(username) ?: return AuthResult.Fail(400, "This name is not allowed")
         return inTransaction { conn ->
             conn.prepareStatement(OpenRuneSql.text("central/admin/account_lock_owner_setup.sql")).use { it.executeQuery().close() }
             if (ownerCount(conn) > 0) return@inTransaction ALREADY_OWNER
@@ -45,10 +50,11 @@ class AdminAuthService(
             val (accountId, name) =
                 if (existing == null) {
                     validatePassword(password)?.let { return@inTransaction it }
-                    if (collisionTaken(conn, canonical)) return@inTransaction AuthResult.Fail(409, "Deze naam is al in gebruik")
+                    if (collisionTaken(conn, canonical)) return@inTransaction AuthResult.Fail(409, "This name is already in use")
                     insertAccount(conn, canonical, hasher.hash(password), rightsColumnFor(AdminRank.OWNER, "")) to canonical
                 } else {
                     if (!hasher.verify(existing.passwordHash, password)) return@inTransaction INVALID
+                    if (hasBlockingPunishment(conn, existing.id)) return@inTransaction BLOCKED
                     updateRights(conn, existing.id, rightsColumnFor(AdminRank.OWNER, existing.rights))
                     existing.id to existing.username
                 }
@@ -61,8 +67,9 @@ class AdminAuthService(
     fun login(username: String, password: String, ip: String, userAgent: String?): AuthResult {
         if (throttle.isBlocked(username, ip)) return THROTTLED
         if (password.length > MAX_PASSWORD) return fail(username, ip)
-        val canonical = canonicalName(username) ?: return fail(username, ip)
-        val account = dataSource.connection.use { findForUpdate(it, canonical, lock = false) } ?: return fail(username, ip)
+        val canonical = canonicalName(username) ?: return failAfterDummyCheck(username, password, ip)
+        val account = dataSource.connection.use { findForUpdate(it, canonical, lock = false) }
+            ?: return failAfterDummyCheck(username, password, ip)
         if (!hasher.verify(account.passwordHash, password)) return fail(username, ip)
         val rank = AdminRank.fromRightsColumn(account.rights)
         if (!rank.isAtLeast(AdminRank.MOD)) return fail(username, ip)
@@ -75,6 +82,14 @@ class AdminAuthService(
             AuthResult.Ok(AdminPrincipal(account.id, account.username, rank, sha256Hex(token)), token)
         }
     }
+
+    /** Spends the same hashing time as a real check, so response time doesn't reveal whether a name exists. */
+    private fun failAfterDummyCheck(username: String, password: String, ip: String): AuthResult {
+        hasher.verify(dummyHash, password)
+        return fail(username, ip)
+    }
+
+    private val dummyHash: String by lazy { hasher.hash("dummy-password-for-timing") }
 
     private fun fail(username: String, ip: String): AuthResult {
         throttle.recordFailure(username, ip)
@@ -143,16 +158,17 @@ class AdminAuthService(
     companion object {
         const val MIN_PASSWORD = 6
         const val MAX_PASSWORD = 256
-        val INVALID = AuthResult.Fail(401, "Onjuiste naam of wachtwoord")
-        private val WRONG_CODE = AuthResult.Fail(403, "Onjuiste setup-code")
-        private val ALREADY_OWNER = AuthResult.Fail(409, "Er is al een eigenaar")
-        private val BLOCKED = AuthResult.Fail(403, "Dit account is geblokkeerd")
-        private val THROTTLED = AuthResult.Fail(429, "Te veel pogingen, probeer het over een minuut opnieuw")
+        private const val SETUP_THROTTLE_NAME = "#setup"
+        val INVALID = AuthResult.Fail(401, "Wrong name or password")
+        private val WRONG_CODE = AuthResult.Fail(403, "Wrong setup code")
+        private val ALREADY_OWNER = AuthResult.Fail(409, "There is already an owner")
+        private val BLOCKED = AuthResult.Fail(403, "This account is blocked")
+        private val THROTTLED = AuthResult.Fail(429, "Too many attempts, try again in a minute")
 
         fun validatePassword(password: String): AuthResult.Fail? =
             when {
-                password.length < MIN_PASSWORD -> AuthResult.Fail(400, "Wachtwoord moet minstens $MIN_PASSWORD tekens hebben")
-                password.length > MAX_PASSWORD -> AuthResult.Fail(400, "Wachtwoord is te lang")
+                password.length < MIN_PASSWORD -> AuthResult.Fail(400, "Password must be at least $MIN_PASSWORD characters")
+                password.length > MAX_PASSWORD -> AuthResult.Fail(400, "Password is too long")
                 else -> null
             }
     }

@@ -28,7 +28,7 @@ class AdminAuthServiceTest {
 
     @BeforeTest fun reset() = AdminTestDb.reset()
 
-    private val invalid = AuthResult.Fail(401, "Onjuiste naam of wachtwoord")
+    private val invalid = AuthResult.Fail(401, "Wrong name or password")
 
     @Test
     fun setupCreatesNewOwner() {
@@ -63,7 +63,7 @@ class AdminAuthServiceTest {
 
     @Test
     fun setupRejectsWrongCode() {
-        assertEquals(AuthResult.Fail(403, "Onjuiste setup-code"), service.setup("XXXX-XXXX", "Boss", "secret12", null, null))
+        assertEquals(AuthResult.Fail(403, "Wrong setup code"), service.setup("XXXX-XXXX", "Boss", "secret12", null, null))
         assertEquals(0, AdminTestDb.scalarLong("SELECT count(*) FROM accounts"))
     }
 
@@ -76,7 +76,7 @@ class AdminAuthServiceTest {
     @Test
     fun setupAfterOwnerIs409() {
         service.setup("ABCD-EFGH", "Boss", "secret12", null, null)
-        assertEquals(AuthResult.Fail(409, "Er is al een eigenaar"), service.setup("ABCD-EFGH", "Other", "secret12", null, null))
+        assertEquals(AuthResult.Fail(409, "There is already an owner"), service.setup("ABCD-EFGH", "Other", "secret12", null, null))
     }
 
     @Test
@@ -94,7 +94,7 @@ class AdminAuthServiceTest {
         val results = futures.map { it.get(30, TimeUnit.SECONDS) }
         pool.shutdown()
         assertEquals(1, results.count { it is AuthResult.Ok })
-        assertEquals(1, results.count { it == AuthResult.Fail(409, "Er is al een eigenaar") })
+        assertEquals(1, results.count { it == AuthResult.Fail(409, "There is already an owner") })
         assertEquals(1, AdminTestDb.scalarLong("SELECT count(*) FROM accounts WHERE rights LIKE '%OWNER%'"))
     }
 
@@ -121,7 +121,7 @@ class AdminAuthServiceTest {
             "INSERT INTO punishments (scope, account_id, kind, issued_by) VALUES ('account', ?, 'ban', 'test') RETURNING id",
             id,
         )
-        assertEquals(AuthResult.Fail(403, "Dit account is geblokkeerd"), service.login("Helper", "modpass1", "ip", null))
+        assertEquals(AuthResult.Fail(403, "This account is blocked"), service.login("Helper", "modpass1", "ip", null))
     }
 
     @Test
@@ -129,8 +129,42 @@ class AdminAuthServiceTest {
         AdminTestDb.insertAccount("Helper", hasher.hash("modpass1"), "MOD")
         repeat(5) { service.login("Helper", "wrong", "ip$it", null) }
         assertEquals(
-            AuthResult.Fail(429, "Te veel pogingen, probeer het over een minuut opnieuw"),
+            AuthResult.Fail(429, "Too many attempts, try again in a minute"),
             service.login("Helper", "modpass1", "ipX", null),
         )
+    }
+
+    @Test
+    fun setupIsThrottledAfterWrongCodes() {
+        repeat(5) { assertEquals(403, assertIs<AuthResult.Fail>(service.setup("WRONG-CODE", "Boss", "secret12", "ip$it", null)).status) }
+        assertEquals(429, assertIs<AuthResult.Fail>(service.setup("ABCD-EFGH", "Boss", "secret12", "ipZ", null)).status)
+        assertTrue(service.needsOwner())
+    }
+
+    @Test
+    fun setupRefusesBlockedAccount() {
+        val id = AdminTestDb.insertAccount("Jeroen", hasher.hash("mypass1"), "")
+        AdminTestDb.scalarLong(
+            "INSERT INTO punishments (account_id, scope, kind, reason, issued_by, status) VALUES (?, 'account', 'ban', 'x', 'x', 'active') RETURNING id",
+            id,
+        )
+        assertEquals(403, assertIs<AuthResult.Fail>(service.setup("ABCD-EFGH", "Jeroen", "mypass1", null, null)).status)
+        assertEquals("", AdminTestDb.rightsOf(id))
+    }
+
+    @Test
+    fun loginForUnknownNameStillChecksAPassword() {
+        var verifies = 0
+        val counting =
+            object : dev.or2.central.auth.PasswordHasher by hasher {
+                override fun verify(storedHash: String, plainPassword: String): Boolean {
+                    verifies++
+                    return hasher.verify(storedHash, plainPassword)
+                }
+            }
+        val timed =
+            AdminAuthService(AdminTestDb.dataSource, counting, sessions, LoginThrottle(), AdminAuditRepository(AdminTestDb.dataSource), code) { emptySet() }
+        assertEquals(invalid, timed.login("Nobody", "whatever1", "ip", null))
+        assertEquals(1, verifies)
     }
 }

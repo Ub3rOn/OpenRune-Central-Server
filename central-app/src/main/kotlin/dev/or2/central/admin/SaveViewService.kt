@@ -25,7 +25,7 @@ class SaveViewService(private val dataSource: DataSource) {
         AdminPolicy.check(actor.rank, AdminAction.ViewAccounts).failOn()?.let { return it }
         return dataSource.connection.use { conn ->
             if (conn.queryOne("character_belongs_to_account", characterId, accountId) { true } == null) {
-                return@use AdminResult.Fail(404, "Character niet gevonden")
+                return@use AdminResult.Fail(404, "Character not found")
             }
             val progress = conn.queryOne("save_progress", characterId) { rs -> listOf(rs.getInt("x"), rs.getInt("z"), rs.getInt("level"), rs.getInt("run_energy")) }
             val stats =

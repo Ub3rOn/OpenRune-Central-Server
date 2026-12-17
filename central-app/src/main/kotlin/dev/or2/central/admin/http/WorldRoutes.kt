@@ -27,7 +27,7 @@ fun Route.worldRoutes(deps: AdminRouteDeps) {
 
     put("/worlds/{id}") {
         staff(deps) { actor ->
-            val id = idParam("id")?.toInt() ?: return@staff
+            val id = intIdParam("id") ?: return@staff
             val body = call.readBody<WorldInput>() ?: return@staff
             call.respondResult(deps.worlds.update(actor, id, body))
         }
@@ -35,28 +35,35 @@ fun Route.worldRoutes(deps: AdminRouteDeps) {
 
     delete("/worlds/{id}") {
         staff(deps) { actor ->
-            val id = idParam("id")?.toInt() ?: return@staff
+            val id = intIdParam("id") ?: return@staff
             call.respondResult(deps.worlds.delete(actor, id))
         }
     }
 
     get("/worlds/{id}/whitelist") {
         staff(deps) { actor ->
-            val id = idParam("id")?.toInt() ?: return@staff
+            val id = intIdParam("id") ?: return@staff
             call.respondResult(deps.worlds.whitelist(actor, id))
+        }
+    }
+
+    get("/worlds/{id}/key") {
+        staff(deps) { actor ->
+            val id = intIdParam("id") ?: return@staff
+            call.respondResult(deps.worlds.viewKey(actor, id))
         }
     }
 
     post("/worlds/{id}/key") {
         staff(deps) { actor ->
-            val id = idParam("id")?.toInt() ?: return@staff
+            val id = intIdParam("id") ?: return@staff
             call.respondResult(deps.worlds.generateKey(actor, id))
         }
     }
 
     delete("/worlds/{id}/key") {
         staff(deps) { actor ->
-            val id = idParam("id")?.toInt() ?: return@staff
+            val id = intIdParam("id") ?: return@staff
             call.respondResult(deps.worlds.clearKey(actor, id))
         }
     }
@@ -97,7 +104,7 @@ fun Route.realmRoutes(deps: AdminRouteDeps) {
 
     put("/realms/{id}") {
         staff(deps) { actor ->
-            val id = idParam("id")?.toInt() ?: return@staff
+            val id = intIdParam("id") ?: return@staff
             val body = call.readBody<RealmInput>() ?: return@staff
             call.respondResult(deps.realms.update(actor, id, body))
         }
@@ -105,7 +112,7 @@ fun Route.realmRoutes(deps: AdminRouteDeps) {
 
     delete("/realms/{id}") {
         staff(deps) { actor ->
-            val id = idParam("id")?.toInt() ?: return@staff
+            val id = intIdParam("id") ?: return@staff
             call.respondResult(deps.realms.delete(actor, id))
         }
     }

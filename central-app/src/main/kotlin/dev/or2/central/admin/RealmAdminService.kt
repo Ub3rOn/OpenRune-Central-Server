@@ -48,7 +48,7 @@ class RealmAdminService(private val dataSource: DataSource, private val audit: A
     fun create(actor: AdminPrincipal, input: RealmInput): AdminResult<OkResult> =
         edit(actor) { conn ->
             validate(conn, input)
-            if (exists(conn, input.realmId)) fail(409, "Realm ${input.realmId} bestaat al")
+            if (exists(conn, input.realmId)) fail(409, "Realm ${input.realmId} already exists")
             conn.update("realm_insert", input.realmId, *fieldParams(input).toTypedArray())
             log(conn, actor, "realm.create", input.realmId, null)
             OkResult()
@@ -56,10 +56,10 @@ class RealmAdminService(private val dataSource: DataSource, private val audit: A
 
     fun update(actor: AdminPrincipal, realmId: Int, input: RealmInput): AdminResult<OkResult> =
         edit(actor) { conn ->
-            if (!exists(conn, realmId)) fail(404, "Realm niet gevonden")
+            if (!exists(conn, realmId)) fail(404, "Realm not found")
             validate(conn, input, ignoreRealm = realmId)
             if (input.realmId != realmId) {
-                if (exists(conn, input.realmId)) fail(409, "Realm ${input.realmId} bestaat al")
+                if (exists(conn, input.realmId)) fail(409, "Realm ${input.realmId} already exists")
                 conn.update("realm_rename_copy", input.realmId, realmId)
                 conn.update("realm_rename_worlds", input.realmId, realmId)
                 conn.update("realm_delete", realmId)
@@ -71,9 +71,9 @@ class RealmAdminService(private val dataSource: DataSource, private val audit: A
 
     fun delete(actor: AdminPrincipal, realmId: Int): AdminResult<OkResult> =
         edit(actor) { conn ->
-            if (!exists(conn, realmId)) fail(404, "Realm niet gevonden")
+            if (!exists(conn, realmId)) fail(404, "Realm not found")
             val worlds = conn.queryOne("realm_world_count", realmId) { it.getLong(1) } ?: 0L
-            if (worlds > 0) fail(409, "Er gebruiken nog $worlds world(s) deze realm")
+            if (worlds > 0) fail(409, "$worlds world(s) still use this realm")
             conn.update("realm_delete", realmId)
             log(conn, actor, "realm.delete", realmId, null)
             OkResult()
@@ -87,11 +87,11 @@ class RealmAdminService(private val dataSource: DataSource, private val audit: A
     private fun exists(conn: Connection, realmId: Int) = conn.queryOne("realm_exists", realmId) { true } != null
 
     private fun validate(conn: Connection, input: RealmInput, ignoreRealm: Int = input.realmId) {
-        if (input.realmId < 1) fail(400, "Realm id moet positief zijn")
-        if (input.name.isBlank()) fail(400, "Naam is verplicht")
-        if (input.spawnCoord.isBlank() || input.respawnCoord.isBlank()) fail(400, "Spawn en respawn zijn verplicht")
-        if (input.playerXpRateInHundreds < 1 || input.globalXpRateInHundreds < 1) fail(400, "XP-rate moet minstens 1 zijn")
-        if (conn.queryOne("realm_name_taken", input.name.trim(), ignoreRealm) { true } != null) fail(409, "Deze realmnaam bestaat al")
+        if (input.realmId < 1) fail(400, "Realm id must be positive")
+        if (input.name.isBlank()) fail(400, "Name is required")
+        if (input.spawnCoord.isBlank() || input.respawnCoord.isBlank()) fail(400, "Spawn and respawn are required")
+        if (input.playerXpRateInHundreds < 1 || input.globalXpRateInHundreds < 1) fail(400, "XP rate must be at least 1")
+        if (conn.queryOne("realm_name_taken", input.name.trim(), ignoreRealm) { true } != null) fail(409, "This realm name already exists")
     }
 
     private fun fieldParams(input: RealmInput): List<Any?> =

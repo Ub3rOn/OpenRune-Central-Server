@@ -44,4 +44,16 @@ class WorldRoutesTest {
             assertEquals(HttpStatusCode.Forbidden, mod.get("/api/admin/audit").status)
             assertContains(admin.get("/api/admin/audit").bodyAsText(), "world.key")
         }
+
+    @Test
+    fun worldIdAboveIntRangeIsRefused() =
+        testApplication {
+            account("Admin", "ADMINISTRATOR")
+            val admin = adminApp()
+            admin.loginAs("Admin")
+            assertEquals(HttpStatusCode.OK, admin.post("/api/admin/realms") { jsonWrite(realm) }.status)
+            assertEquals(HttpStatusCode.OK, admin.post("/api/admin/worlds") { jsonWrite(world) }.status)
+            assertEquals(HttpStatusCode.BadRequest, admin.delete("/api/admin/worlds/4294967297") { jsonWrite("{}") }.status)
+            assertContains(admin.get("/api/admin/worlds").bodyAsText(), "\"worldId\":1")
+        }
 }

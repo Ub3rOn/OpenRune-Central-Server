@@ -42,7 +42,7 @@ class AdminPolicyTest {
     @Test
     fun lastOwnerStays() =
         assertEquals(
-            Denied(409, "Er moet minstens één eigenaar blijven"),
+            Denied(409, "At least one owner must remain"),
             AdminPolicy.check(OWNER, ChangeRank(ADMIN), OWNER, ownerCount = 1),
         )
 

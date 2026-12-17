@@ -56,6 +56,9 @@ data class WorldRow(
 data class WorldKey(val worldKey: String)
 
 @Serializable
+data class WorldKeyView(val hasKey: Boolean, val worldKey: String?)
+
+@Serializable
 data class RebootRequest(val worldIds: List<Int>? = null, val delaySeconds: Long, val message: String = "")
 
 @Serializable
@@ -104,8 +107,8 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
 
     fun create(actor: AdminPrincipal, input: WorldInput): AdminResult<OkResult> =
         edit(actor) { conn ->
-            validate(input)
-            if (exists(conn, input.worldId)) fail(409, "World ${input.worldId} bestaat al")
+            validate(conn, input)
+            if (exists(conn, input.worldId)) fail(409, "World ${input.worldId} already exists")
             conn.update("world_insert", input.worldId, *fieldParams(input).toTypedArray())
             writeWhitelist(conn, input.worldId, input.whitelist)
             log(conn, actor, "world.create") { put("worldId", JsonPrimitive(input.worldId)) }
@@ -114,8 +117,8 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
 
     fun update(actor: AdminPrincipal, worldId: Int, input: WorldInput): AdminResult<OkResult> =
         edit(actor) { conn ->
-            validate(input)
-            if (!exists(conn, worldId)) fail(404, "World niet gevonden")
+            validate(conn, input)
+            if (!exists(conn, worldId)) fail(404, "World not found")
             if (input.worldId != worldId) rename(conn, worldId, input.worldId)
             conn.update("world_update", *(fieldParams(input) + input.worldId).toTypedArray())
             writeWhitelist(conn, input.worldId, input.whitelist)
@@ -128,7 +131,7 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
 
     fun delete(actor: AdminPrincipal, worldId: Int): AdminResult<OkResult> =
         edit(actor) { conn ->
-            if (!exists(conn, worldId)) fail(404, "World niet gevonden")
+            if (!exists(conn, worldId)) fail(404, "World not found")
             conn.update("world_delete_sessions", worldId)
             conn.update("world_clear_progress_links", worldId, worldId, worldId, worldId)
             conn.update("world_delete", worldId)
@@ -138,16 +141,26 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
 
     fun generateKey(actor: AdminPrincipal, worldId: Int): AdminResult<WorldKey> =
         edit(actor) { conn ->
-            if (!exists(conn, worldId)) fail(404, "World niet gevonden")
+            if (!exists(conn, worldId)) fail(404, "World not found")
             val key = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(WORLD_KEY_BYTES).also(random::nextBytes))
-            conn.update("world_set_key", sha256Hex(key), worldId)
+            conn.update("world_set_key", sha256Hex(key), key, worldId)
             log(conn, actor, "world.key") { put("worldId", JsonPrimitive(worldId)) }
             WorldKey(key)
         }
 
+    fun viewKey(actor: AdminPrincipal, worldId: Int): AdminResult<WorldKeyView> {
+        AdminPolicy.check(actor.rank, AdminAction.ViewWorldKey).failOn()?.let { return it }
+        return dataSource.inAdminTransaction { conn ->
+            val (hash, plain) = conn.queryOne("world_key_view", worldId) { it.getString("key_hash") to it.getString("world_key_plain") }
+                ?: fail(404, "World not found")
+            log(conn, actor, "world.key_view") { put("worldId", JsonPrimitive(worldId)) }
+            WorldKeyView(hasKey = !hash.isNullOrEmpty(), worldKey = plain?.takeIf { hash != null && sha256Hex(it) == hash })
+        }
+    }
+
     fun clearKey(actor: AdminPrincipal, worldId: Int): AdminResult<OkResult> =
         edit(actor) { conn ->
-            if (!exists(conn, worldId)) fail(404, "World niet gevonden")
+            if (!exists(conn, worldId)) fail(404, "World not found")
             conn.update("world_clear_key", worldId)
             log(conn, actor, "world.key_clear") { put("worldId", JsonPrimitive(worldId)) }
             OkResult()
@@ -166,8 +179,9 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
 
     fun scheduleReboot(actor: AdminPrincipal, request: RebootRequest): AdminResult<OkResult> =
         edit(actor) { conn ->
-            if (request.delaySeconds !in 1..MAX_REBOOT_DELAY_SECONDS) fail(400, "Kies een vertraging tussen 1 seconde en 7 dagen")
-            val message = request.message.trim().ifEmpty { "Scheduled reboot." }.take(MAX_TEXT)
+            if (request.delaySeconds !in 1..MAX_REBOOT_DELAY_SECONDS) fail(400, "Choose a delay between 1 second and 7 days")
+            val message = request.message.trim().ifEmpty { "Scheduled reboot." }
+            if (message.length > MAX_TEXT) fail(400, "Text is too long")
             val at = Timestamp(System.currentTimeMillis() + request.delaySeconds * 1000)
             for (worldId in targets(conn, request.worldIds)) {
                 conn.queryOne("reboot_insert", worldId, at, message, actor.username) { it.getLong(1) }
@@ -181,7 +195,7 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
 
     fun cancelReboot(actor: AdminPrincipal, rebootId: Long): AdminResult<OkResult> =
         edit(actor) { conn ->
-            if (conn.update("reboot_cancel", rebootId) == 0) fail(404, "Geen actieve reboot met dit id")
+            if (conn.update("reboot_cancel", rebootId) == 0) fail(404, "No active reboot with this id")
             log(conn, actor, "world.reboot_cancel") { put("rebootId", JsonPrimitive(rebootId)) }
             OkResult()
         }
@@ -189,8 +203,8 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
     fun broadcast(actor: AdminPrincipal, request: BroadcastRequest): AdminResult<OkResult> =
         edit(actor) { conn ->
             val message = request.message.trim()
-            if (message.isEmpty()) fail(400, "Bericht is verplicht")
-            if (message.length > MAX_TEXT || request.url.length > MAX_TEXT || request.icon.length > MAX_TEXT) fail(400, "Tekst is te lang")
+            if (message.isEmpty()) fail(400, "Message is required")
+            if (message.length > MAX_TEXT || request.url.length > MAX_TEXT || request.icon.length > MAX_TEXT) fail(400, "Text is too long")
             for (worldId in targets(conn, request.worldIds)) {
                 conn.queryOne("broadcast_insert", worldId, message, request.url.trim(), request.icon.trim(), actor.username) { it.getLong(1) }
             }
@@ -208,8 +222,8 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
 
     private fun targets(conn: Connection, worldIds: List<Int>?): List<Int?> {
         if (worldIds == null) return listOf(null)
-        if (worldIds.isEmpty()) fail(400, "Kies minstens één world, of alle worlds")
-        for (id in worldIds.distinct()) if (!exists(conn, id)) fail(404, "World $id niet gevonden")
+        if (worldIds.isEmpty()) fail(400, "Choose at least one world, or all worlds")
+        for (id in worldIds.distinct()) if (!exists(conn, id)) fail(404, "World $id not found")
         return worldIds.distinct()
     }
 
@@ -218,18 +232,19 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
     private fun exists(conn: Connection, worldId: Int) = conn.queryOne("world_exists", worldId) { true } != null
 
     private fun rename(conn: Connection, from: Int, to: Int) {
-        if (exists(conn, to)) fail(409, "World $to bestaat al")
+        if (exists(conn, to)) fail(409, "World $to already exists")
         conn.update("world_rename_copy", to, from)
         for (step in RENAME_STEPS) conn.update(step, to, from)
         conn.update("world_delete", from)
     }
 
-    private fun validate(input: WorldInput) {
-        if (input.worldId !in 1..MAX_WORLD_ID) fail(400, "World id moet tussen 1 en $MAX_WORLD_ID liggen")
-        if (input.host.isBlank() || input.activity.isBlank()) fail(400, "Host en activity zijn verplicht")
-        if ((input.maxPlayers ?: 0) < 0 || input.loginMinTotalLevel < 0) fail(400, "Getallen mogen niet negatief zijn")
-        if (input.loginGateMinLevelEnabled && input.loginMinTotalLevel < 1) fail(400, "Stel een minimum total level van minstens 1 in")
-        if (input.whitelist.size > MAX_WHITELIST) fail(400, "Whitelist is te lang")
+    private fun validate(conn: Connection, input: WorldInput) {
+        if (input.worldId !in 1..MAX_WORLD_ID) fail(400, "World id must be between 1 and $MAX_WORLD_ID")
+        if (input.host.isBlank() || input.activity.isBlank()) fail(400, "Host and activity are required")
+        if ((input.maxPlayers ?: 0) < 0 || input.loginMinTotalLevel < 0) fail(400, "Numbers cannot be negative")
+        if (input.loginGateMinLevelEnabled && input.loginMinTotalLevel < 1) fail(400, "Set a minimum total level of at least 1")
+        if (input.whitelist.size > MAX_WHITELIST) fail(400, "Whitelist is too long")
+        if (conn.queryOne("realm_exists", input.realmId) { true } == null) fail(400, "Realm ${input.realmId} does not exist")
     }
 
     private fun fieldParams(input: WorldInput): List<Any?> {
