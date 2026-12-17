@@ -30,7 +30,8 @@ export function SaveBlock({ accountId, characterId }: { accountId: number; chara
   if (!save.hasSave) {
     return <p className="text-sm text-muted-foreground">This character has no save yet.</p>;
   }
-  const total = save.stats.reduce((sum, s) => sum + s.baseLevel, 0);
+  const stats = save.stats.filter((s) => s.statId < STAT_NAMES.length);
+  const total = stats.reduce((sum, s) => sum + s.baseLevel, 0);
   return (
     <div className="space-y-3">
       <p className="text-sm">
@@ -46,9 +47,9 @@ export function SaveBlock({ accountId, characterId }: { accountId: number; chara
             </TableRow>
           </TableHeader>
           <TableBody>
-            {save.stats.map((s) => (
+            {stats.map((s) => (
               <TableRow key={s.statId}>
-                <TableCell className="py-1">{STAT_NAMES[s.statId] ?? `Stat ${s.statId}`}</TableCell>
+                <TableCell className="py-1">{STAT_NAMES[s.statId]}</TableCell>
                 <TableCell className="py-1 text-right">
                   {s.level === s.baseLevel ? s.baseLevel : `${s.level}/${s.baseLevel}`}
                 </TableCell>

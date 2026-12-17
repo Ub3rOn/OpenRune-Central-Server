@@ -272,7 +272,7 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                 <TableHead>On</TableHead>
                 <TableHead>Issued</TableHead>
                 <TableHead>Until</TableHead>
-                <TableHead>Door</TableHead>
+                <TableHead>By</TableHead>
                 <TableHead>Reason</TableHead>
                 <TableHead>Status</TableHead>
               </TableRow>

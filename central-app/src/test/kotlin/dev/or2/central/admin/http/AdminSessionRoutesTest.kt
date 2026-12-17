@@ -112,4 +112,18 @@ class AdminSessionRoutesTest {
                 }
             assertEquals(HttpStatusCode.TooManyRequests, res.status)
         }
+
+    @Test
+    fun auditRecordsTheForwardedAddressBehindTheProxy() =
+        testApplication {
+            AdminTestDb.insertAccount("Helper", AdminHttpTestSupport.hasher.hash("pass123"), "MOD")
+            val client = adminApp(behindProxy = true)
+            val res =
+                client.post("/api/admin/login") {
+                    jsonWrite("""{"username":"Helper","password":"pass123"}""")
+                    headers.append("X-Forwarded-For", "203.0.113.7")
+                }
+            assertEquals(HttpStatusCode.OK, res.status)
+            assertEquals("203.0.113.7", AdminTestDb.scalarString("SELECT details->>'ip' FROM admin_audit_log WHERE action = 'login'"))
+        }
 }

@@ -90,7 +90,7 @@ fun Application.installForwardedHeaders() {
     install(XForwardedHeaders) { useLastProxy() }
 }
 
-fun ApplicationCall.clientIp(): String = request.origin.remoteHost
+fun ApplicationCall.clientIp(): String = request.origin.remoteAddress
 
 fun ApplicationCall.userAgent(): String? = request.header(HttpHeaders.UserAgent)
 
