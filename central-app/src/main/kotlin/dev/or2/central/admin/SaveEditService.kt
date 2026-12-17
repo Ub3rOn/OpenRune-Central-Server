@@ -74,11 +74,14 @@ class SaveEditService(
 
     private fun lockOffline(conn: Connection, accountId: Long, characterId: Long) {
         conn.queryOne("character_belongs_to_account", characterId, accountId) { true } ?: fail(404, "Character not found")
-        val online = conn.queryOne("save_lock_progress", characterId) { rs -> rs.longOrNull("online_central_world_id") != null }
-            ?: fail(404, "Character has no save")
+        val (online, recentlyOnline) =
+            conn.queryOne("save_lock_progress", characterId) { rs ->
+                (rs.longOrNull("online_central_world_id") != null) to rs.getBoolean("recently_online")
+            } ?: fail(404, "Character has no save")
         if (online || conn.queryOne("save_session_exists", accountId, characterId) { true } != null) {
             fail(409, "Player is online")
         }
+        if (recentlyOnline) fail(409, "Player may still be online, try again in a few minutes")
     }
 
     private fun set(

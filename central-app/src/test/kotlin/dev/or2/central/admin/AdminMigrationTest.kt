@@ -27,6 +27,14 @@ class AdminMigrationTest {
     }
 
     @Test
+    fun lastOnlineSaveColumnStartsEmpty() {
+        val account = AdminTestDb.insertAccount("Player2", "x", "")
+        val char = AdminTestDb.insertCharacter(account, "Player2")
+        AdminTestDb.scalarLong("INSERT INTO main.character_progress (character_id) VALUES (?) RETURNING character_id", char)
+        assertEquals(1, AdminTestDb.scalarLong("SELECT count(*) FROM main.character_progress WHERE character_id = ? AND last_online_save_at IS NULL", char))
+    }
+
+    @Test
     fun auditRepositoryWritesAndPages() {
         val actor = AdminTestDb.insertAccount("Boss", "x", "ADMINISTRATOR,OWNER")
         val repo = AdminAuditRepository(AdminTestDb.dataSource)

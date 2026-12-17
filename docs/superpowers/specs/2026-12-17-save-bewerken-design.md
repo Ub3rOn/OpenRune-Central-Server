@@ -160,3 +160,7 @@ Nieuwe acties in `AdminPolicy`: `EditSave` en `KickPlayer` vereisen OWNER. Bekij
 - De exacte vorm van het exportbestand.
 - Tests: elke bewerking die items verplaatst krijgt tests dat er niets dubbel ontstaat of
   verdwijnt, ook bij een online speler, een gewijzigde save en de bovengrens van een stapel.
+
+## Aanvulling na de review: verbinding valt weg
+
+Als de verbinding tussen een world en Central wegvalt, wist Central de online-markering van alle spelers op die world, ook als ze gewoon doorspelen. Een bewerking op zo'n speler kon items verdubbelen: hij geeft items weg, de ontvanger wordt opgeslagen, zijn eigen save wordt geweigerd. Daarom houdt `character_progress.last_online_save_at` (V33) bij wanneer de gameserver de speler voor het laatst opsloeg terwijl hij online was. De logout-save maakt hem leeg; Central's opruimactie laat hem staan. Het paneel weigert bewerken zolang die tijd minder dan 10 minuten oud is (twee keer de autosave-interval van 5 minuten). Na een crash van de gameserver duurt het dus maximaal 10 minuten voor bewerken weer kan.

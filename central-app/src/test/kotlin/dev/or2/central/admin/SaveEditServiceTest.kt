@@ -100,6 +100,21 @@ class SaveEditServiceTest {
     }
 
     @Test
+    fun recentOnlineSaveIsRefused() {
+        AdminTestDb.scalarLong("UPDATE main.character_progress SET last_online_save_at = now() - interval '2 minutes' WHERE character_id = ? RETURNING 1", char)
+        val result = fail(edit(SlotEdit("inv.inv", 0, null, SlotValue("obj.abyssal_whip", 1))))
+        assertEquals(409, result.status)
+        assertEquals("Player may still be online, try again in a few minutes", result.message)
+        assertEquals(0, version())
+    }
+
+    @Test
+    fun oldOnlineSaveIsAllowed() {
+        AdminTestDb.scalarLong("UPDATE main.character_progress SET last_online_save_at = now() - interval '11 minutes' WHERE character_id = ? RETURNING 1", char)
+        assertIs<AdminResult.Ok<Unit>>(edit(SlotEdit("inv.inv", 0, null, SlotValue("obj.abyssal_whip", 1))))
+    }
+
+    @Test
     fun staleExpectedIsRefused() {
         val result = fail(edit(SlotEdit("inv.inv", 0, SlotValue("obj.abyssal_whip", 1), null)))
         assertEquals(409, result.status)
