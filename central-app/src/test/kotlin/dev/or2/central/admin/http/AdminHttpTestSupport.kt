@@ -5,6 +5,7 @@ import dev.or2.central.admin.AdminAuthService
 import dev.or2.central.admin.AdminSessionService
 import dev.or2.central.admin.AdminTestDb
 import dev.or2.central.admin.LoginThrottle
+import dev.or2.central.admin.SaveCatalog
 import dev.or2.central.admin.SetupCode
 import dev.or2.central.auth.CompositePasswordHasher
 import io.ktor.client.HttpClient
@@ -25,7 +26,7 @@ object AdminHttpTestSupport {
     val hasher = CompositePasswordHasher("bcrypt", 4)
     const val SETUP_CODE = "ABCD-EFGH"
 
-    fun deps(): AdminRouteDeps {
+    fun deps(saveCatalog: SaveCatalog? = null): AdminRouteDeps {
         val ds = AdminTestDb.dataSource
         val sessions = AdminSessionService(ds)
         val audit = AdminAuditRepository(ds)
@@ -37,6 +38,7 @@ object AdminHttpTestSupport {
             hasher = hasher,
             badWordRoots = { emptySet() },
             trustProxy = false,
+            saveCatalog = { saveCatalog },
         )
     }
 }

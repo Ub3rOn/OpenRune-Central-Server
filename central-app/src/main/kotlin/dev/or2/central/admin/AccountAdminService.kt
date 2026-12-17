@@ -196,6 +196,18 @@ class AccountAdminService(
         return ownerCount(conn).toInt()
     }
 
+    fun kick(actor: AdminPrincipal, accountId: Long, characterId: Long): AdminResult<Unit> {
+        AdminPolicy.check(actor.rank, AdminAction.KickPlayer).failOn()?.let { return it }
+        return dataSource.inAdminTransaction { conn ->
+            conn.queryOne("character_belongs_to_account", characterId, accountId) { true } ?: fail(404, "Character not found")
+            conn.queryOne("kick_notify", accountId, characterId) { true }
+            audit(conn, actor, "account.kick", accountId) {
+                put("characterId", JsonPrimitive(characterId))
+            }
+            Unit
+        }
+    }
+
     private fun requireAllowed(result: PolicyResult) {
         if (result is PolicyResult.Denied) fail(result.status, result.message)
     }

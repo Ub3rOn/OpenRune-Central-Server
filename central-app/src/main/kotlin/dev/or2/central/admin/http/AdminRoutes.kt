@@ -7,6 +7,7 @@ import dev.or2.central.admin.AdminSessionService
 import dev.or2.central.admin.AuthResult
 import dev.or2.central.admin.RealmAdminService
 import dev.or2.central.admin.SaveCatalog
+import dev.or2.central.admin.SaveEditService
 import dev.or2.central.admin.SaveViewService
 import dev.or2.central.admin.WorldAdminService
 import dev.or2.central.auth.PasswordHasher
@@ -33,6 +34,7 @@ class AdminRouteDeps(
     val saves by lazy { SaveViewService(dataSource) }
     val worlds by lazy { WorldAdminService(dataSource, audit) }
     val realms by lazy { RealmAdminService(dataSource, audit) }
+    val saveEdits by lazy { SaveEditService(dataSource, saveCatalog, audit) }
 }
 
 @Serializable

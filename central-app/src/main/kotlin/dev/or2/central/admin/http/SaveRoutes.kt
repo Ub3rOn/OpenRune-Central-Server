@@ -5,9 +5,14 @@ import dev.or2.central.admin.AdminPolicy
 import dev.or2.central.admin.CatalogInv
 import dev.or2.central.admin.CatalogObj
 import dev.or2.central.admin.CatalogStat
+import dev.or2.central.admin.SlotEdit
+import dev.or2.central.admin.XpEdit
+import dev.or2.central.admin.map
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -27,6 +32,32 @@ fun Route.saveCatalogRoutes(deps: AdminRouteDeps) {
             if (!call.respondPolicy(AdminPolicy.check(actor.rank, AdminAction.ViewAccounts))) return@staff
             val query = call.request.queryParameters["q"].orEmpty()
             call.respond(deps.saveCatalog()?.search(query) ?: emptyList<CatalogObj>())
+        }
+    }
+
+    put("/accounts/{id}/characters/{cid}/save/slot") {
+        staff(deps) { actor ->
+            val id = idParam("id") ?: return@staff
+            val cid = idParam("cid") ?: return@staff
+            val body = call.readBody<SlotEdit>() ?: return@staff
+            call.respondResult(deps.saveEdits.editSlot(actor, id, cid, body).map { OkResponse() })
+        }
+    }
+
+    put("/accounts/{id}/characters/{cid}/save/xp") {
+        staff(deps) { actor ->
+            val id = idParam("id") ?: return@staff
+            val cid = idParam("cid") ?: return@staff
+            val body = call.readBody<XpEdit>() ?: return@staff
+            call.respondResult(deps.saveEdits.setXp(actor, id, cid, body).map { OkResponse() })
+        }
+    }
+
+    post("/accounts/{id}/characters/{cid}/kick") {
+        staff(deps) { actor ->
+            val id = idParam("id") ?: return@staff
+            val cid = idParam("cid") ?: return@staff
+            call.respondResult(deps.accounts.kick(actor, id, cid).map { OkResponse() })
         }
     }
 }

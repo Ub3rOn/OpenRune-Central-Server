@@ -23,6 +23,12 @@ sealed interface AdminResult<out T> {
     data class Fail(val status: Int, val message: String) : AdminResult<Nothing>
 }
 
+inline fun <T, R> AdminResult<T>.map(transform: (T) -> R): AdminResult<R> =
+    when (this) {
+        is AdminResult.Ok -> AdminResult.Ok(transform(value))
+        is AdminResult.Fail -> this
+    }
+
 const val MAX_PAGE_SIZE = 100
 const val DEFAULT_PAGE_SIZE = 25
 
