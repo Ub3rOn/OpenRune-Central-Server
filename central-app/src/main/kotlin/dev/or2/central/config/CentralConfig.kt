@@ -21,6 +21,7 @@ data class CentralConfig(
     val badWords: BadWordsConfig = BadWordsConfig(),
     val devWorld: DevWorldConfig = DevWorldConfig(),
     val diagnostics: DiagnosticsConfig = DiagnosticsConfig(),
+    val admin: AdminConfig = AdminConfig(),
 ) {
     fun resolvedJdbcUrl(): String {
         if (!jdbc?.url.isNullOrBlank()) return jdbc!!.url
@@ -163,4 +164,9 @@ data class DiagnosticsConfig(
     /** PM delivery trace lines (game send → central receive → push → game inbound → deliver). */
     @ConfigAlias("OPENRUNE_SOCIAL_PM_TRACE_LOGS")
     val socialPmTraceLogs: Boolean = false,
+)
+
+data class AdminConfig(
+    @ConfigAlias("OPENRUNE_ADMIN_SAVE_CATALOG")
+    val saveCatalogPath: String = "save-catalog.json",
 )

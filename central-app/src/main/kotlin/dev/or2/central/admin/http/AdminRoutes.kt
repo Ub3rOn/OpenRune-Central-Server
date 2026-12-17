@@ -6,6 +6,7 @@ import dev.or2.central.admin.AdminAuthService
 import dev.or2.central.admin.AdminSessionService
 import dev.or2.central.admin.AuthResult
 import dev.or2.central.admin.RealmAdminService
+import dev.or2.central.admin.SaveCatalog
 import dev.or2.central.admin.SaveViewService
 import dev.or2.central.admin.WorldAdminService
 import dev.or2.central.auth.PasswordHasher
@@ -26,6 +27,7 @@ class AdminRouteDeps(
     val hasher: PasswordHasher,
     val badWordRoots: () -> Set<String>,
     val trustProxy: Boolean,
+    val saveCatalog: () -> SaveCatalog? = { null },
 ) {
     val accounts by lazy { AccountAdminService(dataSource, sessions, audit, hasher, badWordRoots) }
     val saves by lazy { SaveViewService(dataSource) }
@@ -80,6 +82,7 @@ fun Route.adminRoutes(deps: AdminRouteDeps) {
         worldRoutes(deps)
         realmRoutes(deps)
         auditRoutes(deps)
+        saveCatalogRoutes(deps)
     }
 }
 

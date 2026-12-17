@@ -7,6 +7,7 @@ import dev.or2.central.admin.AdminAuthService
 import dev.or2.central.admin.AdminSessionService
 import dev.or2.central.admin.LoginThrottle
 import dev.or2.central.admin.SetupCode
+import dev.or2.central.admin.loadSaveCatalog
 import dev.or2.central.admin.http.AdminRouteDeps
 import dev.or2.central.admin.http.adminRoutes
 import dev.or2.central.account.BadWordIndex
@@ -73,6 +74,7 @@ import io.ktor.server.application.install
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import dev.or2.central.admin.http.installForwardedHeaders
 import io.ktor.server.routing.routing
+import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -197,6 +199,7 @@ object CentralApplication {
             }
             single {
                 val words = get<BadWordIndex>()
+                val saveCatalog = loadSaveCatalog(Path.of(config.admin.saveCatalogPath))
                 AdminRouteDeps(
                     dataSource = get(),
                     auth = get(),
@@ -205,6 +208,7 @@ object CentralApplication {
                     hasher = get(),
                     badWordRoots = { words.roots() },
                     trustProxy = config.http.trustProxy,
+                    saveCatalog = { saveCatalog },
                 )
             }
             single { AccountRepository(get()) }
