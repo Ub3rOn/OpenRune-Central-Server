@@ -19,6 +19,14 @@ class AdminMigrationTest {
     }
 
     @Test
+    fun saveVersionColumnExists() {
+        val account = AdminTestDb.insertAccount("Player", "x", "")
+        val char = AdminTestDb.insertCharacter(account, "Player")
+        AdminTestDb.scalarLong("INSERT INTO main.character_progress (character_id) VALUES (?) RETURNING character_id", char)
+        assertEquals(0, AdminTestDb.scalarLong("SELECT save_version FROM main.character_progress WHERE character_id = ?", char))
+    }
+
+    @Test
     fun auditRepositoryWritesAndPages() {
         val actor = AdminTestDb.insertAccount("Boss", "x", "ADMINISTRATOR,OWNER")
         val repo = AdminAuditRepository(AdminTestDb.dataSource)
