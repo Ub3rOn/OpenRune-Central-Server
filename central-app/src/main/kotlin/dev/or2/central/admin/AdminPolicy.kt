@@ -17,6 +17,10 @@ sealed interface AdminAction {
 
     data object ViewWorldKey : AdminAction
 
+    data object EditSave : AdminAction
+
+    data object KickPlayer : AdminAction
+
     data class ChangeRank(val to: AdminRank) : AdminAction
 }
 
@@ -56,6 +60,6 @@ object AdminPolicy {
             AdminAction.ChangeDisplayName, AdminAction.ResetPassword, AdminAction.EditWorlds,
             AdminAction.ViewAudit, is AdminAction.ChangeRank,
             -> AdminRank.ADMIN
-            AdminAction.ViewWorldKey -> AdminRank.OWNER
+            AdminAction.ViewWorldKey, AdminAction.EditSave, AdminAction.KickPlayer -> AdminRank.OWNER
         }
 }

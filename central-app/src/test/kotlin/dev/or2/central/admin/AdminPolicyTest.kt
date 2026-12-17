@@ -19,6 +19,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class AdminPolicyTest {
+    @Test fun onlyOwnerEditsSaves() {
+        assertEquals(Allowed, AdminPolicy.check(OWNER, AdminAction.EditSave))
+        assertIs<Denied>(AdminPolicy.check(ADMIN, AdminAction.EditSave))
+        assertIs<Denied>(AdminPolicy.check(MOD, AdminAction.EditSave))
+    }
+
+    @Test fun onlyOwnerKicks() {
+        assertEquals(Allowed, AdminPolicy.check(OWNER, AdminAction.KickPlayer))
+        assertIs<Denied>(AdminPolicy.check(ADMIN, AdminAction.KickPlayer))
+    }
+
     @Test fun modCannotChangeRank() = assertIs<Denied>(AdminPolicy.check(MOD, ChangeRank(MOD), PLAYER))
 
     @Test fun modCanBanPlayer() = assertEquals(Allowed, AdminPolicy.check(MOD, Punish, PLAYER))
