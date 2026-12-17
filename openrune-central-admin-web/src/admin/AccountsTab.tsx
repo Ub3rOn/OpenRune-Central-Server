@@ -21,6 +21,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { SaveBlock } from "./SaveBlock";
 import { FieldRow, NativeSelect, Notice } from "./ui";
 
+const POLL_MS = 5000;
+
 const KINDS: { value: string; label: string }[] = [
   { value: "mute", label: "Mute" },
   { value: "temp_mute", label: "Temporary mute" },
@@ -143,6 +145,13 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
 
   useEffect(load, [load]);
 
+  useEffect(() => {
+    const timer = setInterval(() => {
+      adminApi.account(accountId).then(setDetail, () => {});
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [accountId]);
+
   const run = async (action: () => Promise<unknown>, done: string) => {
     setBusy(true);
     setError(null);
@@ -166,6 +175,11 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
   const mayAct = canActOn(me.rank, target);
   const mayPunish = mayAct && target !== "OWNER";
   const isAdmin = rankAtLeast(me.rank, "ADMIN");
+  const isOwner = me.rank === "OWNER";
+  const kick = (id: number) => {
+    if (!window.confirm(`Kick ${charName(id)} from the game? The game server saves and logs the player out.`)) return;
+    run(() => adminApi.kick(accountId, id), `Kick sent for ${charName(id)}; editing turns on once the save is written.`);
+  };
   const charName = (id: number | null) => detail.characters.find((c) => c.id === id)?.displayName ?? `#${id}`;
 
   return (
@@ -217,7 +231,7 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                 <TableHead>Id</TableHead>
                 <TableHead>Display name</TableHead>
                 <TableHead>Last login</TableHead>
-                <TableHead>Online on</TableHead>
+                <TableHead>Status</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -226,7 +240,33 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
                   <TableCell>{c.id}</TableCell>
                   <TableCell>{c.displayName ?? "—"}</TableCell>
                   <TableCell className="text-xs">{formatDate(c.lastLogin)}</TableCell>
-                  <TableCell>{c.onlineWorldId ?? ""}</TableCell>
+                  <TableCell>
+                    {c.onlineWorldId != null ? (
+                      <span className="inline-flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-green-500" />
+                        Online on world {c.onlineWorldId}
+                        {isOwner && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6"
+                            disabled={busy}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              kick(c.id);
+                            }}
+                          >
+                            Kick from game
+                          </Button>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <span className="h-2 w-2 rounded-full bg-muted-foreground/40" />
+                        Offline
+                      </span>
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -258,7 +298,12 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
         {saveChar != null && (
           <section className="space-y-2">
             <h3 className="font-medium">Save of {charName(saveChar)}</h3>
-            <SaveBlock accountId={accountId} characterId={saveChar} />
+            <SaveBlock
+              accountId={accountId}
+              characterId={saveChar}
+              onlineWorldId={detail.characters.find((c) => c.id === saveChar)?.onlineWorldId ?? null}
+              isOwner={isOwner}
+            />
           </section>
         )}
 

@@ -114,6 +114,13 @@ export type SaveView = {
   inventories: Record<string, SlotRow[]>;
 };
 
+export type SlotValue = { obj: string; count: number };
+export type SlotEdit = { inv: string; slot: number | null; expected: SlotValue | null; value: SlotValue | null };
+export type XpEdit = { statId: number; expectedXp: number; xp: number };
+export type CatalogObj = { name: string; label: string; stackable: boolean };
+export type CatalogInv = { name: string; size: number; stackAll: boolean };
+export type CatalogMeta = { loaded: boolean; invs: CatalogInv[]; stats: { id: number; name: string }[] };
+
 export type WorldInput = {
   worldId: number;
   flags: string;
@@ -179,6 +186,13 @@ export const adminApi = {
     ),
   account: (id: number) => api<AccountDetail>("GET", `/accounts/${id}`),
   save: (id: number, characterId: number) => api<SaveView>("GET", `/accounts/${id}/characters/${characterId}/save`),
+  editSlot: (id: number, characterId: number, edit: SlotEdit) =>
+    api<Ok>("PUT", `/accounts/${id}/characters/${characterId}/save/slot`, edit),
+  setXp: (id: number, characterId: number, edit: XpEdit) =>
+    api<Ok>("PUT", `/accounts/${id}/characters/${characterId}/save/xp`, edit),
+  kick: (id: number, characterId: number) => api<Ok>("POST", `/accounts/${id}/characters/${characterId}/kick`),
+  catalogMeta: () => api<CatalogMeta>("GET", "/save-catalog/meta"),
+  searchObjs: (q: string) => api<CatalogObj[]>("GET", `/save-catalog/objs?${new URLSearchParams({ q })}`),
   setRank: (id: number, rank: Rank) => api<AccountSummary>("PUT", `/accounts/${id}/rank`, { rank }),
   resetPassword: (id: number, newPassword: string) => api<Ok>("POST", `/accounts/${id}/password`, { newPassword }),
   setDisplayName: (id: number, characterId: number, displayName: string) =>
