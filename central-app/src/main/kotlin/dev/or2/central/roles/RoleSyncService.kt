@@ -20,18 +20,22 @@ import org.slf4j.LoggerFactory
 /**
  * Stores the rank and Discord roles the forum wants for an account and keeps Discord in line with
  * them. All Discord work runs on one thread as "sync Discord user D" jobs, which read the database
- * when they run, so a job that waited in the queue never applies outdated roles.
+ * when they run, so a job that waited in the queue never applies outdated roles. A job that ends
+ * FAILED is run again later, since nothing else would take the roles of a demoted member away.
  */
 class RoleSyncService(
     private val dataSource: DataSource,
     private val applier: DiscordRoleApplier,
-    private val waitMillis: Long = 10_000,
+    private val waitMillis: Long = 2_000,
+    private val retryLater: (delayMinutes: Long, task: Runnable) -> Unit = retryTimer(),
 ) {
     private val log = LoggerFactory.getLogger(RoleSyncService::class.java)
     private val queue =
         Executors.newSingleThreadExecutor { Thread(it, "discord-role-sync").apply { isDaemon = true } }
     private val pending = ConcurrentHashMap<Long, CompletableFuture<DiscordApplyStatus>>()
     private val scheduled = AtomicLong()
+    /** Failing Discord users; only touched on the queue thread. */
+    private val retries = HashMap<Long, Retry>()
 
     fun set(forumUserId: Int, request: RoleRequest): RoleResult {
         val change = change(request.rank, request.discordRoles, request.managedDiscordRoles)
@@ -125,16 +129,38 @@ class RoleSyncService(
             queue.execute {
                 // Removed before the database is read: a later change needs a job of its own.
                 pending.remove(id)
-                job.complete(
+                val status =
                     runCatching { sync(id) }.getOrElse {
                         log.warn("Syncing Discord user {} failed", id, it)
                         DiscordApplyStatus.FAILED
-                    },
-                )
+                    }
+                planRetry(id, status)
+                job.complete(status)
             }
             scheduled.incrementAndGet()
             job
         }
+
+    private fun planRetry(discordUserId: Long, status: DiscordApplyStatus) {
+        if (status == DiscordApplyStatus.APPLIED || status == DiscordApplyStatus.NOT_IN_GUILD) {
+            retries.remove(discordUserId)
+        }
+        if (status != DiscordApplyStatus.FAILED) return
+        val retry = retries.getOrPut(discordUserId) { Retry() }
+        if (retry.waiting) return
+        retry.waiting = true
+        val delay = RETRY_MINUTES[retry.attempts]
+        retry.attempts = minOf(retry.attempts + 1, RETRY_MINUTES.lastIndex)
+        retryLater(delay) {
+            queue.execute {
+                // A success in the meantime removed the entry, which cancels this retry.
+                if (retries[discordUserId] === retry) {
+                    retry.waiting = false
+                    schedule(discordUserId)
+                }
+            }
+        }
+    }
 
     private fun await(job: CompletableFuture<DiscordApplyStatus>): DiscordApplyStatus =
         try {
@@ -230,6 +256,8 @@ class RoleSyncService(
 
     private fun invalidRoles() = RegistrationFailure(400, "invalid_roles", "Invalid Discord role list")
 
+    private class Retry(var attempts: Int = 0, var waiting: Boolean = false)
+
     private class Change(val rank: AdminRank, val wanted: Set<Long>, val managed: Set<Long>)
 
     private class Account(val id: Long, val rights: String, val discordId: Long?)
@@ -258,6 +286,15 @@ class RoleSyncService(
 
     private companion object {
         const val MAX_BATCH = 100
+        val RETRY_MINUTES = longArrayOf(1, 5, 15, 60)
+
+        fun retryTimer(): (Long, Runnable) -> Unit {
+            val timer =
+                Executors.newSingleThreadScheduledExecutor {
+                    Thread(it, "discord-role-retry").apply { isDaemon = true }
+                }
+            return { minutes, task -> timer.schedule(task, minutes, TimeUnit.MINUTES) }
+        }
     }
 }
 

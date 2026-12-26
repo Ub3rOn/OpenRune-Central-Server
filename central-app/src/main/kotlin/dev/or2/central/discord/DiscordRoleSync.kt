@@ -5,6 +5,7 @@ import dev.or2.central.roles.DiscordRoleApplier
 import dev.or2.central.roles.DiscordRoleInfo
 import dev.or2.central.roles.DiscordRoleList
 import net.dv8tion.jda.api.JDA
+import net.dv8tion.jda.api.Permission
 import net.dv8tion.jda.api.entities.Guild
 import net.dv8tion.jda.api.exceptions.ErrorResponseException
 import net.dv8tion.jda.api.requests.ErrorResponse
@@ -74,7 +75,11 @@ class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
 private class JdaRoleGuild(private val jda: JDA, private val guildId: Long) : RoleGuild {
     private fun guild(): Guild = checkNotNull(jda.getGuildById(guildId)) { "Discord guild $guildId not found" }
 
-    override fun assignableRoleIds() = roles().filter { it.assignable }.map { it.id.toLong() }.toSet()
+    override fun assignableRoleIds(): Set<Long> {
+        // An empty set would count as applied and forget the roles that still have to be removed.
+        check(guild().selfMember.hasPermission(Permission.MANAGE_ROLES)) { "Bot lacks the Manage Roles permission" }
+        return roles().filter { it.assignable }.map { it.id.toLong() }.toSet()
+    }
 
     override fun member(userId: Long): RoleMember? {
         val guild = guild()
@@ -97,9 +102,11 @@ private class JdaRoleGuild(private val jda: JDA, private val guildId: Long) : Ro
 
     override fun roles(): List<DiscordRoleInfo> {
         val guild = guild()
+        val self = guild.selfMember
+        val mayManage = self.hasPermission(Permission.MANAGE_ROLES)
         return guild.roles
             .filterNot { it.isPublicRole }
-            .map { DiscordRoleInfo(it.id, it.name, assignable = !it.isManaged && guild.selfMember.canInteract(it)) }
+            .map { DiscordRoleInfo(it.id, it.name, assignable = mayManage && !it.isManaged && self.canInteract(it)) }
     }
 
     private companion object {

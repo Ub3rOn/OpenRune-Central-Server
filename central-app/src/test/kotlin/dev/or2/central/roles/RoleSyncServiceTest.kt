@@ -52,7 +52,9 @@ private class FakeDiscord : DiscordRoleApplier {
 
 class RoleSyncServiceTest {
     private val applier = FakeDiscord()
-    private val service = RoleSyncService(AdminTestDb.dataSource, applier)
+    private val retries = CopyOnWriteArrayList<Pair<Long, Runnable>>()
+    private val service =
+        RoleSyncService(AdminTestDb.dataSource, applier, retryLater = { minutes, task -> retries += minutes to task })
 
     @BeforeTest fun reset() = AdminTestDb.reset()
 
@@ -417,6 +419,91 @@ class RoleSyncServiceTest {
 
         assertEquals(emptySet(), applier.held[111])
         assertEquals("{}", stored("strip_roles", id))
+    }
+
+    private fun fireRetry() {
+        retries.last().second.run()
+        service.awaitIdle()
+    }
+
+    private fun retryDelays() = retries.map { it.first }
+
+    @Test
+    fun `a failed sync is retried with backoff until it succeeds`() {
+        val id = linkedAccount("111")
+        applier.failing[111] = DiscordApplyStatus.FAILED
+        service.set(FORUM_ID, request("NONE", wanted = emptyList()))
+        service.awaitIdle()
+
+        repeat(5) { fireRetry() }
+        assertEquals(listOf(1L, 5L, 15L, 60L, 60L, 60L), retryDelays())
+        assertEquals(setOf(1L), applier.held[111])
+
+        applier.failing.clear()
+        fireRetry()
+        assertEquals(emptySet(), applier.held[111])
+        assertEquals("111", stored("applied_discord_id", id))
+        assertEquals(6, retries.size)
+    }
+
+    @Test
+    fun `a success resets the backoff and cancels the waiting retry`() {
+        val id = linkedAccount("111")
+        applier.failing[111] = DiscordApplyStatus.FAILED
+        service.reapply(id)
+        service.awaitIdle()
+        fireRetry()
+
+        applier.failing[111] = DiscordApplyStatus.NOT_IN_GUILD
+        service.reapply(id)
+        service.awaitIdle()
+        applier.users.clear()
+        fireRetry()
+        assertEquals(emptyList(), applier.users.toList())
+
+        applier.failing[111] = DiscordApplyStatus.FAILED
+        service.reapply(id)
+        service.awaitIdle()
+        assertEquals(listOf(1L, 5L, 1L), retryDelays())
+    }
+
+    @Test
+    fun `other syncs of a failing user run at once and add no retry`() {
+        val id = linkedAccount("111")
+        applier.failing[111] = DiscordApplyStatus.FAILED
+        applier.users.clear()
+
+        repeat(3) {
+            service.reapply(id)
+            service.awaitIdle()
+        }
+
+        assertEquals(3, applier.users.size)
+        assertEquals(listOf(1L), retryDelays())
+    }
+
+    @Test
+    fun `an offline bot is not retried`() {
+        applier.failing[111] = DiscordApplyStatus.BOT_OFFLINE
+
+        linkedAccount("111")
+        service.awaitIdle()
+
+        assertEquals(emptyList(), retryDelays())
+    }
+
+    @Test
+    fun `a role dropped while no Discord user was linked is not stripped later`() {
+        val id = forumAccount()
+        service.set(FORUM_ID, request("MOD", wanted = listOf("2")))
+        service.set(FORUM_ID, request("MOD", wanted = emptyList(), managed = listOf("1")))
+        assertEquals("{}", stored("strip_roles", id))
+
+        applier.held[111] = setOf(2L)
+        link(id, "111")
+        service.awaitIdle()
+
+        assertEquals(setOf(2L), applier.held[111])
     }
 
     @Test
