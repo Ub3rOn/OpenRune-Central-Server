@@ -58,7 +58,7 @@ class DiscordBotService(
                     CacheFlag.STICKER,
                     CacheFlag.SCHEDULED_EVENTS,
                 )
-                .setMemberCachePolicy(MemberCachePolicy.ONLINE)
+                .setMemberCachePolicy(MemberCachePolicy.ALL)
                 .addEventListeners(interactionListener, guildMembers)
                 .build()
         bot.awaitReady()

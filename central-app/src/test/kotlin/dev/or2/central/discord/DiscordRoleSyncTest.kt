@@ -16,6 +16,8 @@ private class FakeMember(
     private val refusesNickname: Boolean = false,
 ) : RoleMember {
     val nicknames = mutableListOf<String?>()
+    var roleWrites = 0
+        private set
 
     override fun setNickname(value: String?) {
         nicknames += value
@@ -23,6 +25,7 @@ private class FakeMember(
     }
 
     override fun replaceRoles(ids: Set<Long>) {
+        roleWrites++
         check(!refuses) { "Missing permissions" }
         roleIds = ids
     }
@@ -74,6 +77,15 @@ class DiscordRoleSyncTest {
 
         assertEquals(DiscordApplyStatus.APPLIED, status)
         assertEquals(setOf(1L, 5L, 9L), member.roleIds)
+    }
+
+    @Test
+    fun `unchanged roles make no call`() {
+        val member = FakeMember(setOf(1L, 9L))
+
+        assertEquals(DiscordApplyStatus.APPLIED, syncWith(member).give(111))
+
+        assertEquals(0, member.roleWrites)
     }
 
     @Test

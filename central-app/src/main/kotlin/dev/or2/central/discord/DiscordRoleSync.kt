@@ -68,7 +68,8 @@ class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
             if (skipped.isNotEmpty()) {
                 log.warn("Discord roles {} of user {} skipped: missing or not assignable", skipped, discordUserId)
             }
-            member.replaceRoles(desiredRoles(current, wanted, managed.intersect(assignable), assignable))
+            val desired = desiredRoles(current, wanted, managed.intersect(assignable), assignable)
+            if (desired != current) member.replaceRoles(desired)
             applyNickname(discordUserId, member, nickname)
             DiscordApplyStatus.APPLIED
         } catch (error: Exception) {
@@ -87,7 +88,12 @@ class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
             }
             member.setNickname(change.value)
         } catch (error: Exception) {
-            log.warn("Discord nickname of user {} skipped: {}", discordUserId, error.message)
+            log.warn(
+                "Discord nickname of user {} skipped: {}: {}",
+                discordUserId,
+                error.javaClass.simpleName,
+                error.message,
+            )
         }
     }
 
@@ -144,13 +150,14 @@ private class JdaRoleGuild(private val jda: JDA, private val guildId: Long) : Ro
 
             override val nickname = member.nickname
 
-            override val nicknameBlocker =
-                when {
-                    member.isOwner -> "guild owner"
-                    !guild.selfMember.hasPermission(Permission.NICKNAME_MANAGE) -> "missing Manage Nicknames"
-                    !guild.selfMember.canInteract(member) -> "above the bot"
-                    else -> null
-                }
+            override val nicknameBlocker: String?
+                get() =
+                    when {
+                        member.isOwner -> "guild owner"
+                        !guild.selfMember.hasPermission(Permission.NICKNAME_MANAGE) -> "missing Manage Nicknames"
+                        !guild.selfMember.canInteract(member) -> "above the bot"
+                        else -> null
+                    }
 
             override fun setNickname(value: String?) {
                 guild.modifyNickname(member, value).complete()
