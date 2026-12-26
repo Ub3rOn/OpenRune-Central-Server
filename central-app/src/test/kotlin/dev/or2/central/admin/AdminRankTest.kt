@@ -34,12 +34,17 @@ class AdminRankTest {
 
     @Test
     fun `forum rank keeps OWNER and DEV`() {
-        assertEquals("MOD,OWNER,DEV", forumRightsColumn(AdminRank.MOD, "ADMINISTRATOR,OWNER,DEV"))
+        assertEquals("ADMINISTRATOR,OWNER,DEV", forumRightsColumn(AdminRank.MOD, "ADMINISTRATOR,OWNER,DEV"))
     }
 
     @Test
     fun `forum rank NONE keeps OWNER`() {
-        assertEquals("OWNER", forumRightsColumn(AdminRank.PLAYER, "ADMINISTRATOR,OWNER"))
+        assertEquals("ADMINISTRATOR,OWNER", forumRightsColumn(AdminRank.PLAYER, "ADMINISTRATOR,OWNER"))
+    }
+
+    @Test
+    fun `forum rank NONE keeps DEV`() {
+        assertEquals("DEV", forumRightsColumn(AdminRank.PLAYER, "ADMINISTRATOR,DEV"))
     }
 
     @Test

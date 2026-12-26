@@ -51,13 +51,14 @@ fun rightsColumnFor(rank: AdminRank, current: String?): String {
 fun forumRightsColumn(rank: AdminRank, current: String?): String {
     require(rank != AdminRank.OWNER) { "The forum cannot grant OWNER" }
     val tokens = tokens(current)
+    val owner = tokens.filter { it == OWNER_TOKEN }
+    // The game ignores OWNER, so an owner keeps in-game admin only through ADMINISTRATOR.
     val rankTokens =
-        when (rank) {
-            AdminRank.ADMIN -> listOf("ADMINISTRATOR")
-            AdminRank.MOD -> listOf("MOD")
+        when {
+            owner.isNotEmpty() || rank == AdminRank.ADMIN -> listOf("ADMINISTRATOR")
+            rank == AdminRank.MOD -> listOf("MOD")
             else -> emptyList()
         }
-    val owner = tokens.filter { it == OWNER_TOKEN }
     val kept = tokens.filter { it !in RANK_TOKENS }
     return (rankTokens + owner + kept).distinct().joinToString(",")
 }
