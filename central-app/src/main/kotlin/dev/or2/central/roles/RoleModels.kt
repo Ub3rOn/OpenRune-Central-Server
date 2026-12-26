@@ -33,32 +33,18 @@ data class DiscordRoleInfo(val id: String, val name: String, val assignable: Boo
 data class DiscordRoleList(val available: Boolean, val roles: List<DiscordRoleInfo>)
 
 interface DiscordRoleApplier {
-    /** Applies now and returns the outcome; [discordUserId] null means not linked. */
-    fun apply(discordUserId: Long?, wanted: Set<Long>, managed: Set<Long>, previousDiscordUserId: Long?): DiscordApplyStatus
-
-    /** Applies later and reports the outcome to [onDone]. Neither function throws. */
-    fun enqueue(
-        discordUserId: Long?,
-        wanted: Set<Long>,
-        managed: Set<Long>,
-        previousDiscordUserId: Long?,
-        onDone: (DiscordApplyStatus) -> Unit,
-    )
+    /**
+     * Gives [discordUserId] the [wanted] roles and takes away the other [managed] ones. Only called
+     * from the role thread of [RoleSyncService].
+     */
+    fun applyToUser(discordUserId: Long, wanted: Set<Long>, managed: Set<Long>): DiscordApplyStatus
 
     fun roles(): DiscordRoleList
 }
 
 object NoDiscordRoles : DiscordRoleApplier {
-    override fun apply(discordUserId: Long?, wanted: Set<Long>, managed: Set<Long>, previousDiscordUserId: Long?) =
+    override fun applyToUser(discordUserId: Long, wanted: Set<Long>, managed: Set<Long>) =
         DiscordApplyStatus.BOT_OFFLINE
-
-    override fun enqueue(
-        discordUserId: Long?,
-        wanted: Set<Long>,
-        managed: Set<Long>,
-        previousDiscordUserId: Long?,
-        onDone: (DiscordApplyStatus) -> Unit,
-    ) = onDone(DiscordApplyStatus.BOT_OFFLINE)
 
     override fun roles() = DiscordRoleList(available = false, roles = emptyList())
 }

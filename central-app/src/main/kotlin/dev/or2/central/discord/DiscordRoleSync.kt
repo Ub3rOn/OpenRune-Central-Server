@@ -4,7 +4,6 @@ import dev.or2.central.roles.DiscordApplyStatus
 import dev.or2.central.roles.DiscordRoleApplier
 import dev.or2.central.roles.DiscordRoleInfo
 import dev.or2.central.roles.DiscordRoleList
-import java.util.concurrent.Executors
 import net.dv8tion.jda.api.JDA
 import net.dv8tion.jda.api.entities.Guild
 import net.dv8tion.jda.api.exceptions.ErrorResponseException
@@ -12,7 +11,8 @@ import net.dv8tion.jda.api.requests.ErrorResponse
 import org.slf4j.LoggerFactory
 
 internal interface RoleGuild {
-    fun existingRoleIds(): Set<Long>
+    /** The roles the bot is able to give and take away. */
+    fun assignableRoleIds(): Set<Long>
 
     /** Returns null when the user is not in the guild. */
     fun member(userId: Long): RoleMember?
@@ -29,8 +29,6 @@ internal interface RoleMember {
 /** Gives and removes the forum-managed roles of guild members. */
 class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
     private val log = LoggerFactory.getLogger(DiscordRoleSync::class.java)
-    private val queue =
-        Executors.newSingleThreadExecutor { Thread(it, "discord-role-sync").apply { isDaemon = true } }
 
     @Volatile private var guild: RoleGuild? = null
 
@@ -40,40 +38,21 @@ class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
         this.guild = guild
     }
 
-    override fun apply(
-        discordUserId: Long?,
-        wanted: Set<Long>,
-        managed: Set<Long>,
-        previousDiscordUserId: Long?,
-    ): DiscordApplyStatus {
+    override fun applyToUser(discordUserId: Long, wanted: Set<Long>, managed: Set<Long>): DiscordApplyStatus {
         val guild = guild ?: return DiscordApplyStatus.BOT_OFFLINE
         return try {
-            // The previous user goes first: if that fails, the caller still knows whom to clean up.
-            if (previousDiscordUserId != null && previousDiscordUserId != discordUserId) {
-                guild.setRoles(previousDiscordUserId, emptySet(), managed)
+            val member = guild.member(discordUserId) ?: return DiscordApplyStatus.NOT_IN_GUILD
+            val assignable = guild.assignableRoleIds()
+            val current = member.roleIds
+            val skipped = (wanted - current + (current.intersect(managed) - wanted)) - assignable
+            if (skipped.isNotEmpty()) {
+                log.warn("Discord roles {} of user {} skipped: missing or not assignable", skipped, discordUserId)
             }
-            when {
-                discordUserId == null -> DiscordApplyStatus.NOT_LINKED
-                guild.setRoles(discordUserId, wanted, managed) -> DiscordApplyStatus.APPLIED
-                else -> DiscordApplyStatus.NOT_IN_GUILD
-            }
+            member.replaceRoles(desiredRoles(current, wanted, managed.intersect(assignable), assignable))
+            DiscordApplyStatus.APPLIED
         } catch (error: Exception) {
-            log.warn("Discord roles for user {} failed: {}", discordUserId ?: previousDiscordUserId, error.message, error)
+            log.warn("Discord roles for user {} failed: {}", discordUserId, error.message, error)
             DiscordApplyStatus.FAILED
-        }
-    }
-
-    override fun enqueue(
-        discordUserId: Long?,
-        wanted: Set<Long>,
-        managed: Set<Long>,
-        previousDiscordUserId: Long?,
-        onDone: (DiscordApplyStatus) -> Unit,
-    ) {
-        queue.execute {
-            val status = apply(discordUserId, wanted, managed, previousDiscordUserId)
-            runCatching { onDone(status) }
-                .onFailure { log.warn("Recording Discord roles for user {} failed", discordUserId, it) }
         }
     }
 
@@ -83,13 +62,6 @@ class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
                 .onFailure { log.warn("Listing Discord roles failed", it) }
                 .getOrNull()
         return DiscordRoleList(available = roles != null, roles = roles.orEmpty())
-    }
-
-    /** Returns false when the user is not in the guild. */
-    private fun RoleGuild.setRoles(userId: Long, wanted: Set<Long>, managed: Set<Long>): Boolean {
-        val member = member(userId) ?: return false
-        member.replaceRoles(desiredRoles(member.roleIds, wanted, managed, existingRoleIds()))
-        return true
     }
 
     companion object {
@@ -102,7 +74,7 @@ class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
 private class JdaRoleGuild(private val jda: JDA, private val guildId: Long) : RoleGuild {
     private fun guild(): Guild = checkNotNull(jda.getGuildById(guildId)) { "Discord guild $guildId not found" }
 
-    override fun existingRoleIds() = guild().roles.map { it.idLong }.toSet()
+    override fun assignableRoleIds() = roles().filter { it.assignable }.map { it.id.toLong() }.toSet()
 
     override fun member(userId: Long): RoleMember? {
         val guild = guild()

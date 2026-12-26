@@ -3,6 +3,12 @@ package dev.or2.central.roles
 import dev.or2.central.admin.AdminTestDb
 import dev.or2.central.registration.RegistrationFailure
 import java.sql.Connection
+import dev.or2.central.discord.DiscordRoleSync.Companion.desiredRoles
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,45 +17,58 @@ import org.postgresql.PGConnection
 
 private const val FORUM_ID = 7
 
-private data class Handed(val discordUserId: Long?, val wanted: Set<Long>, val managed: Set<Long>, val previous: Long?)
+/** Keeps the roles every Discord user holds, like the guild would. */
+private class FakeDiscord : DiscordRoleApplier {
+    val held = ConcurrentHashMap<Long, Set<Long>>()
+    val users = CopyOnWriteArrayList<Long>()
+    val failing = ConcurrentHashMap<Long, DiscordApplyStatus>()
 
-private class RecordingApplier : DiscordRoleApplier {
-    val applied = mutableListOf<Handed>()
-    val enqueued = mutableListOf<Handed>()
+    @Volatile private var gate: CountDownLatch? = null
+    private var entered = CountDownLatch(1)
 
-    var outcome: DiscordApplyStatus? = null
-    var broken: Long? = null
-    var brokenAll = false
-
-    override fun apply(discordUserId: Long?, wanted: Set<Long>, managed: Set<Long>, previousDiscordUserId: Long?): DiscordApplyStatus {
-        check(!brokenAll && (broken == null || discordUserId != broken)) { "boom" }
-        applied += Handed(discordUserId, wanted, managed, previousDiscordUserId)
-        return outcomeFor(discordUserId)
+    /** The next call waits after it was handed its roles, until [release]. */
+    fun block() {
+        entered = CountDownLatch(1)
+        gate = CountDownLatch(1)
     }
 
-    override fun enqueue(
-        discordUserId: Long?,
-        wanted: Set<Long>,
-        managed: Set<Long>,
-        previousDiscordUserId: Long?,
-        onDone: (DiscordApplyStatus) -> Unit,
-    ) {
-        check(!brokenAll && (broken == null || discordUserId != broken)) { "boom" }
-        enqueued += Handed(discordUserId, wanted, managed, previousDiscordUserId)
-        onDone(outcomeFor(discordUserId))
-    }
+    fun awaitBlocked() = check(entered.await(5, TimeUnit.SECONDS))
 
-    private fun outcomeFor(discordUserId: Long?) =
-        outcome ?: if (discordUserId == null) DiscordApplyStatus.NOT_LINKED else DiscordApplyStatus.APPLIED
+    fun release() = checkNotNull(gate).countDown()
+
+    override fun applyToUser(discordUserId: Long, wanted: Set<Long>, managed: Set<Long>): DiscordApplyStatus {
+        gate?.let {
+            entered.countDown()
+            check(it.await(5, TimeUnit.SECONDS))
+        }
+        users += discordUserId
+        failing[discordUserId]?.let { return it }
+        held[discordUserId] = desiredRoles(held[discordUserId].orEmpty(), wanted, managed, setOf(1L, 2L, 3L, 9L))
+        return DiscordApplyStatus.APPLIED
+    }
 
     override fun roles() = DiscordRoleList(available = true, roles = emptyList())
 }
 
 class RoleSyncServiceTest {
-    private val applier = RecordingApplier()
+    private val applier = FakeDiscord()
     private val service = RoleSyncService(AdminTestDb.dataSource, applier)
 
     @BeforeTest fun reset() = AdminTestDb.reset()
+
+    @AfterTest fun drain() = service.awaitIdle()
+
+    private fun link(accountId: Long, discordId: String) {
+        setDiscordId(accountId, discordId)
+        service.reapply(accountId)
+    }
+
+    private fun linkedAccount(discordId: String, forumUserId: Int = FORUM_ID, wanted: String = "1"): Long {
+        val id = forumAccount(forumUserId = forumUserId)
+        setDiscordId(id, discordId)
+        service.set(forumUserId, request("MOD", wanted = listOf(wanted)))
+        return id
+    }
 
     private fun forumAccount(rights: String = "", forumUserId: Int = FORUM_ID): Long {
         val id = AdminTestDb.insertAccount("Player $forumUserId", "x", rights)
@@ -105,7 +124,7 @@ class RoleSyncServiceTest {
             assertEquals(400 to "invalid_roles", failureOf { service.set(FORUM_ID, bad) }, bad.toString())
         }
         assertEquals(0, storedRows())
-        assertEquals(emptyList(), applier.applied)
+        assertEquals(emptyList(), applier.users)
     }
 
     @Test
@@ -123,7 +142,7 @@ class RoleSyncServiceTest {
         assertEquals("{1}", stored("wanted", id))
         assertEquals("{1,2}", stored("managed", id))
         assertEquals("null", stored("applied_discord_id", id))
-        assertEquals(listOf(Handed(null, setOf(1L), setOf(1L, 2L), null)), applier.applied)
+        assertEquals(emptyList(), applier.users)
     }
 
     @Test
@@ -188,107 +207,193 @@ class RoleSyncServiceTest {
     fun `batch skips unknown and queues discord`() {
         val id = forumAccount()
         setDiscordId(id, "111")
+        forumAccount(forumUserId = 8)
 
         val result =
             service.batch(
                 RoleBatchRequest(
                     listOf("1", "2"),
-                    listOf(RoleBatchAccount(FORUM_ID, "MOD", listOf("2")), RoleBatchAccount(99, "MOD", listOf("1"))),
+                    listOf(
+                        RoleBatchAccount(FORUM_ID, "MOD", listOf("2")),
+                        RoleBatchAccount(8, "NONE", listOf("1")),
+                        RoleBatchAccount(99, "MOD", listOf("1")),
+                    ),
                 ),
             )
+        service.awaitIdle()
 
-        assertEquals(RoleBatchResult(updated = 1, unknown = listOf(99), discordQueued = 1), result)
+        assertEquals(RoleBatchResult(updated = 2, unknown = listOf(99), discordQueued = 1), result)
         assertEquals("MOD", AdminTestDb.rightsOf(id))
-        assertEquals(listOf(Handed(111L, setOf(2L), setOf(1L, 2L), null)), applier.enqueued)
-        assertEquals(emptyList(), applier.applied)
+        assertEquals(mapOf(111L to setOf(2L)), applier.held.toMap())
+        assertEquals("111", stored("applied_discord_id", id))
     }
 
     @Test
-    fun `reapply hands over the unlinked discord user and clears it`() {
-        val id = forumAccount()
-        setDiscordId(id, "111")
-        assertEquals(RoleResult("MOD", "applied"), service.set(FORUM_ID, request("MOD")))
+    fun `unlinking strips the old user`() {
+        applier.held[111] = setOf(9L)
+        val id = linkedAccount("111")
+        assertEquals(setOf(1L, 9L), applier.held[111])
         assertEquals("111", stored("applied_discord_id", id))
 
-        setDiscordId(id, "")
-        service.reapply(id)
+        link(id, "")
+        service.awaitIdle()
 
-        assertEquals(listOf(Handed(null, setOf(1L), setOf(1L, 2L), 111L)), applier.enqueued)
+        assertEquals(setOf(9L), applier.held[111])
         assertEquals("null", stored("applied_discord_id", id))
+    }
+
+    @Test
+    fun `set for an unlinked account still cleans up the old user`() {
+        val id = linkedAccount("111")
+        setDiscordId(id, "")
+
+        assertEquals(RoleResult("MOD", "not_linked"), service.set(FORUM_ID, request("MOD")))
+        service.awaitIdle()
+
+        assertEquals(emptySet(), applier.held[111])
+    }
+
+    @Test
+    fun `accounts sharing a Discord user get the union`() {
+        val first = linkedAccount("111")
+        val second = linkedAccount("111", forumUserId = 8, wanted = "2")
+        assertEquals(setOf(1L, 2L), applier.held[111])
+
+        link(first, "")
+        service.awaitIdle()
+
+        assertEquals(setOf(2L), applier.held[111])
+        assertEquals("null", stored("applied_discord_id", first))
+        assertEquals("111", stored("applied_discord_id", second))
+    }
+
+    @Test
+    fun `a waiting job cannot restore a removed role`() {
+        val impatient = RoleSyncService(AdminTestDb.dataSource, applier, waitMillis = 50)
+        val id = linkedAccount("111")
+        applier.block()
+        impatient.reapply(id)
+        applier.awaitBlocked()
+
+        impatient.reapply(id)
+        val result = impatient.set(FORUM_ID, request("NONE", wanted = emptyList()))
+        applier.release()
+        impatient.awaitIdle()
+
+        assertEquals(RoleResult("NONE", "queued"), result)
+        assertEquals(emptySet(), applier.held[111])
+    }
+
+    @Test
+    fun `relink and unlink before any job ran leaves nobody with roles`() {
+        val other = linkedAccount("333", forumUserId = 8)
+        val id = linkedAccount("111")
+        applier.block()
+        service.reapply(other)
+        applier.awaitBlocked()
+
+        link(id, "222")
+        link(id, "")
+        applier.release()
+        service.awaitIdle()
+
+        assertEquals(emptySet(), applier.held[111])
+        assertEquals(emptySet(), applier.held[222].orEmpty())
+        assertEquals("null", stored("applied_discord_id", id))
+    }
+
+    @Test
+    fun `unlinking while the new user is being synced cleans it up`() {
+        val id = linkedAccount("111")
+        setDiscordId(id, "")
+        setDiscordId(id, "222")
+        applier.block()
+        service.reapplyForDiscordUser(222)
+        applier.awaitBlocked()
+
+        link(id, "")
+        applier.release()
+        service.awaitIdle()
+
+        assertEquals(emptySet(), applier.held[111])
+        assertEquals(emptySet(), applier.held[222])
+        assertEquals("null", stored("applied_discord_id", id))
+    }
+
+    @Test
+    fun `swapped links are both synced`() {
+        val first = linkedAccount("111")
+        val second = linkedAccount("222", forumUserId = 8, wanted = "2")
+        setDiscordId(first, "222")
+        setDiscordId(second, "111")
+
+        service.reapply(first)
+        service.awaitIdle()
+
+        assertEquals(setOf(2L), applier.held[111])
+        assertEquals(setOf(1L), applier.held[222])
+        assertEquals("222", stored("applied_discord_id", first))
+        assertEquals("111", stored("applied_discord_id", second))
     }
 
     @Test
     fun `BOT_OFFLINE leaves the applied discord id unchanged`() {
-        val id = forumAccount()
-        setDiscordId(id, "111")
-        service.set(FORUM_ID, request("MOD"))
+        val id = linkedAccount("111")
 
         for (failure in listOf(DiscordApplyStatus.BOT_OFFLINE, DiscordApplyStatus.FAILED)) {
-            applier.outcome = failure
+            applier.failing[222] = failure
             setDiscordId(id, "222")
             assertEquals(RoleResult("MOD", failure.wire), service.set(FORUM_ID, request("MOD")))
-            service.reapply(id)
+            service.awaitIdle()
             assertEquals("111", stored("applied_discord_id", id), failure.name)
         }
 
-        applier.outcome = null
+        applier.failing.clear()
         service.reapply(id)
-        assertEquals(111L, applier.enqueued.last().previous)
+        service.awaitIdle()
         assertEquals("222", stored("applied_discord_id", id))
+        assertEquals(emptySet(), applier.held[111])
     }
 
     @Test
-    fun `a throwing applier does not fail the request`() {
-        val id = forumAccount()
-        setDiscordId(id, "111")
-        applier.brokenAll = true
+    fun `a failing old user blocks the new one`() {
+        val id = linkedAccount("111")
+        applier.failing[111] = DiscordApplyStatus.FAILED
 
+        setDiscordId(id, "222")
         assertEquals(RoleResult("MOD", "failed"), service.set(FORUM_ID, request("MOD")))
-        val batch = RoleBatchRequest(emptyList(), listOf(RoleBatchAccount(FORUM_ID, "ADMIN", emptyList())))
-        assertEquals(1, service.batch(batch).updated)
+        service.awaitIdle()
 
-        assertEquals("ADMINISTRATOR", AdminTestDb.rightsOf(id))
-        assertEquals("null", stored("applied_discord_id", id))
+        assertEquals(null, applier.held[222])
+        assertEquals("111", stored("applied_discord_id", id))
     }
 
     @Test
     fun `reapplyAll continues past a failing account`() {
-        val first = forumAccount()
-        setDiscordId(first, "111")
-        setDiscordId(forumAccount(forumUserId = 8), "222")
-        service.set(FORUM_ID, request("MOD"))
-        service.set(8, request("MOD", wanted = listOf("2")))
-        applier.broken = 111
+        val broken = linkedAccount("111")
+        linkedAccount("222", forumUserId = 8, wanted = "2")
+        AdminTestDb.scalarLong(
+            "UPDATE account_discord_roles SET wanted = '{x}' WHERE account_id = ? RETURNING account_id",
+            broken,
+        )
+        applier.users.clear()
 
         service.reapplyAll()
+        service.awaitIdle()
 
-        assertEquals(listOf(222L), applier.enqueued.map { it.discordUserId })
+        assertEquals(listOf(222L), applier.users.toList())
     }
 
     @Test
-    fun `reapplyForDiscordUser reapplies only that user`() {
-        setDiscordId(forumAccount(), "111")
-        setDiscordId(forumAccount(forumUserId = 8), "222")
-        service.set(FORUM_ID, request("MOD"))
-        service.set(8, request("MOD", wanted = listOf("2")))
-
-        service.reapplyForDiscordUser(222)
-
-        assertEquals(listOf(222L), applier.enqueued.map { it.discordUserId })
-    }
-
-    @Test
-    fun `reapplyAll enqueues every stored row and nothing else`() {
-        val first = forumAccount()
-        forumAccount(forumUserId = 8)
+    fun `reapplyAll syncs every linked and previously applied user once`() {
+        linkedAccount("111")
+        setDiscordId(linkedAccount("111", forumUserId = 8), "222")
         forumAccount(forumUserId = 9)
-        service.set(FORUM_ID, request("MOD"))
-        service.set(8, request("NONE", wanted = listOf("2")))
+        applier.users.clear()
 
         service.reapplyAll()
-        service.reapply(first + 2)
+        service.awaitIdle()
 
-        assertEquals(setOf(setOf(1L), setOf(2L)), applier.enqueued.map { it.wanted }.toSet())
-        assertEquals(2, applier.enqueued.size)
+        assertEquals(setOf(111L, 222L), applier.users.toSet())
     }
 }
