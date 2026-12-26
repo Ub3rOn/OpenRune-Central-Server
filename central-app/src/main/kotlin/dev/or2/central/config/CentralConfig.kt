@@ -22,6 +22,8 @@ data class CentralConfig(
     val devWorld: DevWorldConfig = DevWorldConfig(),
     val diagnostics: DiagnosticsConfig = DiagnosticsConfig(),
     val admin: AdminConfig = AdminConfig(),
+    val registration: RegistrationConfig = RegistrationConfig(),
+    val highscores: HighscoresConfig = HighscoresConfig(),
 ) {
     fun resolvedJdbcUrl(): String {
         if (!jdbc?.url.isNullOrBlank()) return jdbc!!.url
@@ -169,4 +171,44 @@ data class DiagnosticsConfig(
 data class AdminConfig(
     @ConfigAlias("OPENRUNE_ADMIN_SAVE_CATALOG")
     val saveCatalogPath: String = "save-catalog.json",
+)
+
+/** Forum registration API. An empty [secret] turns `/api/registration` off. */
+data class RegistrationConfig(
+    @ConfigAlias("OPENRUNE_REGISTRATION_SECRET")
+    val secret: String = "",
+    @ConfigAlias("OPENRUNE_REGISTRATION_FORUM_URL")
+    val forumUrl: String = "",
+    @ConfigAlias("OPENRUNE_REGISTRATION_ALLOW_HTTP")
+    val allowHttp: Boolean = false,
+    val allowedIps: List<String> = emptyList(),
+    val rateLimits: RegistrationRateLimits = RegistrationRateLimits(),
+) {
+    override fun toString(): String =
+        "RegistrationConfig(secret=${if (secret.isEmpty()) "<unset>" else "<redacted>"}, forumUrl=$forumUrl, " +
+            "allowHttp=$allowHttp, allowedIps=$allowedIps, rateLimits=$rateLimits)"
+}
+
+data class RegistrationRateLimits(
+    val requestsPerMinute: Int = 120,
+    val accountsPerHour: Int = 30,
+    val failedSignaturesPerMinute: Int = 10,
+    val blockMinutes: Int = 15,
+)
+
+data class HighscoresConfig(
+    @ConfigAlias("OPENRUNE_HIGHSCORES_ENABLED")
+    val enabled: Boolean = true,
+    val skills: List<String> =
+        listOf(
+            "attack", "defence", "strength", "hitpoints", "ranged", "prayer", "magic", "cooking",
+            "woodcutting", "fletching", "fishing", "firemaking", "crafting", "smithing", "mining",
+            "herblore", "agility", "thieving", "slayer", "farming", "runecrafting", "hunter",
+            "construction", "sailing",
+        ),
+    val excludeRights: List<String> = listOf("ADMINISTRATOR", "OWNER"),
+    @ConfigAlias("OPENRUNE_HIGHSCORES_REFRESH_SECONDS")
+    val refreshSeconds: Int = 60,
+    @ConfigAlias("OPENRUNE_HIGHSCORES_DEFAULT_REALM")
+    val defaultRealm: Int = 255,
 )

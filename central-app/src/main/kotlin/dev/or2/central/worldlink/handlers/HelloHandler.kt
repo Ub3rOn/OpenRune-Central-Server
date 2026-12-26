@@ -61,6 +61,7 @@ class HelloHandler(
         connection.loginGateRightsEnabled = row.loginGateRightsEnabled
         connection.loginGateWhitelistEnabled = row.loginGateWhitelistEnabled
         connection.realmDevMode = row.realmDevMode
+        connection.requireRegistration = row.requireRegistration
         connection.handshakeDone = true
         return HandlerResult.Reply(HelloAckPacket.encode(passwordAuth))
     }

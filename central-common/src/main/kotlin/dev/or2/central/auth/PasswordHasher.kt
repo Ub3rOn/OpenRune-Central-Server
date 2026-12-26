@@ -20,6 +20,7 @@ class CompositePasswordHasher(
     argon2MemoryKib: Int = ARGON2_MEMORY_KIB_DEFAULT,
 ) : PasswordHasher {
     private val argon2: Argon2 by lazy { Argon2Factory.create() }
+    private val argon2id: Argon2 by lazy { Argon2Factory.create(Argon2Factory.Argon2Types.ARGON2id) }
     private val cost = bcryptCost.coerceIn(4, 31)
     private val argon2TimeCost = argon2Iterations.coerceIn(1, 100)
     private val argon2Memory = argon2MemoryKib.coerceIn(8, 524_288)
@@ -59,13 +60,14 @@ class CompositePasswordHasher(
     }
 
     private fun verifyArgon2(stored: String, plainPassword: String): Boolean {
+        val verifier = if (stored.startsWith("\$argon2id\$")) argon2id else argon2
         val pw = plainPassword.toCharArray()
         return try {
-            argon2.verify(stored, pw)
+            verifier.verify(stored, pw)
         } catch (_: IllegalArgumentException) {
             false
         } finally {
-            argon2.wipeArray(pw)
+            verifier.wipeArray(pw)
         }
     }
 
@@ -89,5 +91,21 @@ class CompositePasswordHasher(
         private const val ARGON2_ITERATIONS_DEFAULT = 20
         private const val ARGON2_MEMORY_KIB_DEFAULT = 65536
         private const val ARGON2_PARALLELISM = 1
+    }
+}
+
+/** The password hashes the forum may hand over: PHP argon2id or bcrypt, neither too weak nor too slow. */
+object ForumPasswordHash {
+    private val ARGON2ID =
+        Regex(
+            "\\\$argon2id\\\$v=19\\\$m=(\\d{1,7}),t=(\\d{1,3}),p=(\\d{1,2})" +
+                "\\\$[A-Za-z0-9+/]{11,86}\\\$[A-Za-z0-9+/]{22,128}",
+        )
+    private val BCRYPT = Regex("\\\$2y\\\$1[0-4]\\\$[./A-Za-z0-9]{53}")
+
+    fun isAllowed(hash: String): Boolean {
+        if (BCRYPT.matches(hash)) return true
+        val (memory, time, threads) = ARGON2ID.matchEntire(hash)?.destructured ?: return false
+        return memory.toInt() in 19_456..262_144 && time.toInt() in 2..10 && threads.toInt() in 1..4
     }
 }

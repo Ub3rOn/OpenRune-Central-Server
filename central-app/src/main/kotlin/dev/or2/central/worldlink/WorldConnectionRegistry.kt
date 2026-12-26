@@ -19,6 +19,7 @@ data class WorldConnection(
     var loginGateRightsEnabled: Boolean = false,
     var loginGateWhitelistEnabled: Boolean = false,
     var realmDevMode: Boolean = false,
+    var requireRegistration: Boolean = false,
 )
 
 class WorldConnectionRegistry {

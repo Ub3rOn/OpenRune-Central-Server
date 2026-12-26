@@ -75,7 +75,7 @@ class AdminAuthService(
         if (!rank.isAtLeast(AdminRank.MOD)) return fail(username, ip)
         return inTransaction { conn ->
             if (hasBlockingPunishment(conn, account.id)) return@inTransaction BLOCKED
-            if (hasher.shouldUpgrade(account.passwordHash)) updatePassword(conn, account.id, hasher.hash(password))
+            if (account.forumUserId == null && hasher.shouldUpgrade(account.passwordHash)) updatePassword(conn, account.id, hasher.hash(password))
             throttle.recordSuccess(username, ip)
             audit.insert(conn, account.id, account.username, "login", account.id, buildJsonObject { put("ip", JsonPrimitive(ip)) })
             val token = sessions.create(account.id, ip, userAgent, conn)
@@ -113,7 +113,7 @@ class AdminAuthService(
             }
         }
 
-    private data class AccountRecord(val id: Long, val username: String, val passwordHash: String, val rights: String?)
+    private data class AccountRecord(val id: Long, val username: String, val passwordHash: String, val rights: String?, val forumUserId: Int?)
 
     private fun findForUpdate(conn: Connection, canonical: String, lock: Boolean = true): AccountRecord? {
         val sql = if (lock) "central/admin/account_by_login_for_update.sql" else "central/account/find_by_username.sql"
@@ -121,7 +121,7 @@ class AdminAuthService(
             ps.setString(1, canonical.lowercase())
             ps.executeQuery().use { rs ->
                 if (!rs.next()) return@use null
-                AccountRecord(rs.getLong("id"), rs.getString("username"), rs.getString("password_hash"), rs.getString("rights"))
+                AccountRecord(rs.getLong("id"), rs.getString("username"), rs.getString("password_hash"), rs.getString("rights"), rs.getObject("forum_user_id") as Int?)
             }
         }
     }

@@ -34,6 +34,10 @@ import dev.or2.central.http.JavConfigCache
 import dev.or2.central.http.WorldKeyVerifier
 import dev.or2.central.http.WorldListCache
 import dev.or2.central.http.centralHttpRoutes
+import dev.or2.central.highscores.HighscoreService
+import dev.or2.central.highscores.http.highscoreRoutes
+import dev.or2.central.registration.RegistrationService
+import dev.or2.central.registration.http.registrationRoutes
 import dev.or2.central.notify.NotifyBroadcaster
 import dev.or2.central.notify.PgNotifyDiscovery
 import dev.or2.central.notify.PgNotifyRegistrar
@@ -112,6 +116,10 @@ object CentralApplication {
         application.routing {
             centralHttpRoutes(worldListCache, javConfigCache)
             adminRoutes(koin.get<AdminRouteDeps>())
+            registrationRoutes(koin.get<RegistrationService>(), config.registration, config.http.trustProxy)
+            if (config.highscores.enabled) {
+                highscoreRoutes(koin.get<HighscoreService>(), config.http.trustProxy)
+            }
         }
 
         val shutdownOnce = AtomicBoolean(false)
@@ -161,6 +169,24 @@ object CentralApplication {
                 10,
                 TimeUnit.MINUTES,
             )
+            val cleanupOrphans = { koin.get<RegistrationService>().deleteOrphans() }
+            scheduler.scheduleAtFixedRate(
+                { runCatching(cleanupOrphans).onFailure { application.environment.log.warn("Registration cleanup failed", it) } },
+                0,
+                1,
+                TimeUnit.HOURS,
+            )
+            if (config.highscores.enabled) {
+                scheduler.scheduleAtFixedRate(
+                    {
+                        runCatching { koin.get<HighscoreService>().refresh() }
+                            .onFailure { application.environment.log.warn("Highscore refresh failed", it) }
+                    },
+                    0,
+                    config.highscores.refreshSeconds.toLong().coerceAtLeast(10),
+                    TimeUnit.SECONDS,
+                )
+            }
             val badMin = config.badWords.refreshMinutes.toLong().coerceAtLeast(1)
             scheduler.scheduleAtFixedRate(
                 { runCatching { koin.get<BadWordIndex>().refresh() } },
@@ -212,6 +238,11 @@ object CentralApplication {
                 )
             }
             single { AccountRepository(get()) }
+            single {
+                val words = get<BadWordIndex>()
+                RegistrationService(get(), get(), badWordRoots = { words.roots() })
+            }
+            single { HighscoreService(get(), config.highscores) }
             single { SessionRepository(get()) }
             single { WorldRepository(get()) }
             single { PunishmentService(get()) }
@@ -269,6 +300,7 @@ object CentralApplication {
                     socialService = get(),
                     badWordRoots = { get<BadWordIndex>().roots() },
                     loginTimingLogs = config.diagnostics.loginTimingLogs,
+                    registrationForumUrl = config.registration.forumUrl,
                 )
             }
             single { HelloHandler(get(), get(), get()) }

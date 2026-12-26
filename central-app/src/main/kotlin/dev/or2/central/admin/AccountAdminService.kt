@@ -87,6 +87,7 @@ class AccountAdminService(
         dataSource.inAdminTransaction { conn ->
             val target = lockAccount(conn, accountId)
             requireAllowed(AdminPolicy.check(actor.rank, AdminAction.ChangeDisplayName, AdminRank.fromRightsColumn(target.rights)))
+            if (target.forumUserId != null) fail(409, "Display name follows the forum name.")
             if (conn.queryOne("character_belongs_to_account", characterId, accountId) { true } == null) fail(404, "Character not found")
             val sanitized =
                 when (val r = DisplayNamePolicy.validateStaffPanelFormat(displayName, badWordRoots())) {
@@ -184,10 +185,10 @@ class AccountAdminService(
             else -> null
         }
 
-    private data class LockedAccount(val id: Long, val username: String, val rights: String?)
+    private data class LockedAccount(val id: Long, val username: String, val rights: String?, val forumUserId: Int?)
 
     private fun lockAccount(conn: Connection, accountId: Long): LockedAccount =
-        conn.queryOne("account_by_id_for_update", accountId) { LockedAccount(it.getLong("id"), it.getString("username"), it.getString("rights")) }
+        conn.queryOne("account_by_id_for_update", accountId) { LockedAccount(it.getLong("id"), it.getString("username"), it.getString("rights"), it.longOrNull("forum_user_id")?.toInt()) }
             ?: fail(404, "Account not found")
 
     /** Serialises owner changes so two concurrent demotions can't both pass the last-owner check. */

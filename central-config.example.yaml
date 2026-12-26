@@ -55,3 +55,11 @@ openrune:
   #   loginTimingLogs: true
   #   socialPmTraceLogs: true   # PM_TRACE lines for send/relay/deliver debugging
   # Or env: OPENRUNE_LOGIN_TIMING_LOGS=true / OPENRUNE_SOCIAL_PM_TRACE_LOGS=true
+
+  # Accounts made through the forum. An empty secret turns /api/registration off.
+  # registration:
+  #   secret: ''          # or env OPENRUNE_REGISTRATION_SECRET
+  #   forumUrl: https://forum.example.com
+
+  # highscores:
+  #   defaultRealm: 255

@@ -6,6 +6,7 @@ import dev.or2.central.account.AccountNameWorldLinkPrecheckResult
 import dev.or2.central.account.Rights
 import dev.or2.central.auth.PasswordHasher
 import dev.or2.central.db.repositories.AccountRepository
+import dev.or2.central.db.repositories.AccountRow
 import dev.or2.central.db.repositories.PunishmentLoginBlock
 import dev.or2.central.db.repositories.PunishmentService
 import dev.or2.central.db.repositories.SessionRepository
@@ -44,6 +45,7 @@ class SessionService(
     private val socialService: SocialService,
     private val badWordRoots: () -> Set<String> = { emptySet() },
     private val loginTimingLogs: Boolean = false,
+    private val registrationForumUrl: String = "",
 ) {
     private val log = LoggerFactory.getLogger(SessionService::class.java)
     private val random = SecureRandom()
@@ -84,6 +86,14 @@ class SessionService(
         var account = accountRepository.findByUsername(loginKey)
         val registerNow = System.currentTimeMillis()
         var registeredThisLogin = false
+        if (account == null && connection.requireRegistration) {
+            return Result.failure(
+                LoginException(
+                    WorldOpcodes.LOGIN_FAIL_WORLD_ACCESS,
+                    Triple(NO_ACCOUNT_LINE_1, NO_ACCOUNT_LINE_2, registrationForumUrl),
+                ),
+            )
+        }
         if (account == null) {
             val ck = AccountNameAuthPolicy.collisionKey(canonical)
             if (ck.isNotEmpty() && accountRepository.collisionKeyTaken(ck)) {
@@ -107,6 +117,9 @@ class SessionService(
             return Result.failure(LoginException(WorldOpcodes.LOGIN_FAIL_INVALID))
         }
         val resolvedAccount = account!!
+        if (resolvedAccount.registrationState == "pending") {
+            return Result.failure(LoginException(WorldOpcodes.LOGIN_FAIL_WORLD_ACCESS, NOT_ACTIVATED_LINES))
+        }
         val effectiveCharId = loginCharacterId?.takeIf { it > 0 }
         if (effectiveCharId != null &&
             !punishmentService.characterBelongsToAccount(effectiveCharId, resolvedAccount.id)
@@ -164,7 +177,7 @@ class SessionService(
         }
         sessionRepository.invalidateCache()
         worldListCache?.rebuildAsync()
-        maybeScheduleDevPasswordRehash(connection, resolvedAccount.id, resolvedAccount.passwordHash, password)
+        maybeScheduleDevPasswordRehash(connection, resolvedAccount, password)
         val rights = resolvedAccount.rights
         logLoginTiming(username, loginStartedAt, verifyMs, sessionTxMs, "ok")
         return Result.success(LoginResult(token, resolvedAccount.id, rights, connection.realmDevMode))
@@ -196,13 +209,14 @@ class SessionService(
 
     private fun maybeScheduleDevPasswordRehash(
         connection: WorldConnection,
-        accountId: Long,
-        storedHash: String,
+        account: AccountRow,
         password: String,
     ) {
-        if (!connection.realmDevMode || !passwordHasher.shouldUpgrade(storedHash)) {
+        // A forum account's hash stays the one the forum made.
+        if (account.forumUserId != null || !connection.realmDevMode || !passwordHasher.shouldUpgrade(account.passwordHash)) {
             return
         }
+        val accountId = account.id
         passwordRehashExecutor.execute {
             try {
                 accountRepository.updatePasswordHash(accountId, passwordHasher.hash(password))
@@ -352,6 +366,10 @@ class SessionService(
 }
 
 private const val LOGIN_TIMING_INFO_MS = 100L
+private const val NO_ACCOUNT_LINE_1 = "No account exists with that name."
+private const val NO_ACCOUNT_LINE_2 = "Create one on the forum first:"
+private val NOT_ACTIVATED_LINES =
+    Triple("Your account is not activated yet.", "Check your e-mail and activate your", "forum account, then try again.")
 
 class LoginException(
     val code: Int,

@@ -184,6 +184,54 @@ Examples (adjust port to your deployment):
 - `GET /worldslist.ws`, `GET /worlds.js` — world list payloads
 - `GET /jav_config.ws` — proxied jav config with optional `javConfig.configProps` overrides
 
+## Forum registration (`/api/registration`)
+
+The forum creates and manages game accounts through this API. Requests are JSON, signed with HMAC-SHA256 over method, path, timestamp, nonce and body hash.
+
+```yaml
+openrune:
+  http:
+    trustProxy: true        # required behind the tunnel, else every request counts as http
+  registration:
+    secret: ''              # 32 random bytes, the same text as in the forum; env OPENRUNE_REGISTRATION_SECRET
+    forumUrl: https://forum.example.com   # shown in game to unknown names
+    allowHttp: false        # true only for local testing
+    allowedIps: []          # empty = any address
+    rateLimits:
+      requestsPerMinute: 120
+      accountsPerHour: 30
+      failedSignaturesPerMinute: 10
+      blockMinutes: 15
+```
+
+An empty `secret` turns the API off (404). Unknown names are only refused at login for realms with "require registration" on; accounts with a pending registration are refused everywhere. Pending accounts that never got a forum user are removed after 24 hours.
+
+## Highscores (`/api/highscores`)
+
+Public, read-only and unsigned: `/realms`, `/skills`, `/table/{skill}`, `/table/{skill}/rank`, `/player/{name}`. The lists are rebuilt in memory every `refreshSeconds`. Banned and locked accounts and the ranks in `excludeRights` are left out.
+
+```yaml
+openrune:
+  highscores:
+    enabled: true
+    refreshSeconds: 60
+    defaultRealm: 255
+    excludeRights: [ADMINISTRATOR, OWNER]
+    # skills: [attack, defence, ...]   # default: all 24, in OSRS highscore order
+```
+
+## Exposing Central to the internet
+
+Only `/api/registration/*` and `/api/highscores/*` may be reachable from outside, over HTTPS. Never expose `/api/admin`, the panel or the world-link port. With a Cloudflare Tunnel, forward just those two paths and answer 404 for the rest:
+
+```yaml
+ingress:
+  - hostname: api.example.com
+    path: ^/api/(registration|highscores)/
+    service: http://dodian-central:8080
+  - service: http_status:404
+```
+
 ## Admin website (`/admin`)
 
 The admin panel ([`openrune-central-admin-web`](openrune-central-admin-web)) talks only to Central's admin API under `/api/admin`; it never connects to Postgres. Staff log in with their game account. Central enforces what each rank may do:

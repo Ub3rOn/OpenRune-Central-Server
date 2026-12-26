@@ -27,6 +27,7 @@ data class WorldAuthRow(
     val loginGateRightsEnabled: Boolean,
     val loginGateWhitelistEnabled: Boolean,
     val realmDevMode: Boolean,
+    val requireRegistration: Boolean,
 )
 
 class WorldRepository(
@@ -76,6 +77,7 @@ class WorldRepository(
                         loginGateRightsEnabled = rs.getInt("login_gate_rights_enabled") != 0,
                         loginGateWhitelistEnabled = rs.getInt("login_gate_whitelist_enabled") != 0,
                         realmDevMode = rs.getBoolean("realm_dev_mode"),
+                        requireRegistration = rs.getBoolean("realm_require_registration"),
                     )
                 }
             }

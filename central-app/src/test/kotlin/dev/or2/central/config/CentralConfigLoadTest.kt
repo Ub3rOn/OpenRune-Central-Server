@@ -133,6 +133,34 @@ class CentralConfigLoadTest {
     }
 
     @Test
+    fun `reads the registration and highscores blocks without printing the secret`() {
+        val file =
+            writeConfig(
+                """
+                openrune:
+                  registration:
+                    secret: 'do-not-print'
+                    forumUrl: 'https://forum.example.test'
+                    allowedIps: ['203.0.113.5']
+                    rateLimits:
+                      accountsPerHour: 5
+                  highscores:
+                    defaultRealm: 2
+                """.trimIndent(),
+            )
+
+        val config = CentralConfig.load(file, required = true)
+
+        assertEquals("do-not-print", config.registration.secret)
+        assertEquals(listOf("203.0.113.5"), config.registration.allowedIps)
+        assertEquals(5, config.registration.rateLimits.accountsPerHour)
+        assertEquals(120, config.registration.rateLimits.requestsPerMinute)
+        assertEquals(2, config.highscores.defaultRealm)
+        assertEquals(24, config.highscores.skills.size)
+        assertTrue("do-not-print" !in config.toString())
+    }
+
+    @Test
     fun `missing required file is an error`() {
         val missing = createTempDirectory("central-config-test").resolve("absent.yaml")
 

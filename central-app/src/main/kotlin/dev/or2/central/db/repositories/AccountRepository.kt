@@ -11,6 +11,8 @@ data class AccountRow(
     val username: String,
     val passwordHash: String,
     val rights: Rights,
+    val registrationState: String?,
+    val forumUserId: Int?,
 )
 
 class AccountRepository(
@@ -28,6 +30,8 @@ class AccountRepository(
                         username = rs.getString("username"),
                         passwordHash = rs.getString("password_hash"),
                         rights = Rights.fromRightsColumn(rs.getString("rights")),
+                        registrationState = rs.getString("registration_state"),
+                        forumUserId = rs.getObject("forum_user_id") as Int?,
                     )
                 }
             }
