@@ -112,6 +112,8 @@ export type SaveView = {
   runEnergy: number;
   stats: StatRow[];
   inventories: Record<string, SlotRow[]>;
+  realmId: number | null;
+  realms: { realmId: number; name: string }[];
 };
 
 export type SlotValue = { obj: string; count: number };
@@ -158,6 +160,7 @@ export type RealmRow = {
   autoAssignDisplayNames: boolean;
   playerXpRateInHundreds: number;
   globalXpRateInHundreds: number;
+  savePrefix?: string | null;
 };
 export type AuditEntry = {
   id: number;
@@ -207,6 +210,8 @@ export type PollInput = {
 
 type Ok = { ok: boolean };
 
+const realmQuery = (realmId: number | null) => (realmId == null ? "" : `?realmId=${realmId}`);
+
 export const adminApi = {
   setupStatus: () => api<{ needsOwner: boolean }>("GET", "/setup"),
   setup: (setupCode: string, username: string, password: string) =>
@@ -221,11 +226,12 @@ export const adminApi = {
       `/accounts?${new URLSearchParams({ query, page: String(page), pageSize: String(pageSize) })}`,
     ),
   account: (id: number) => api<AccountDetail>("GET", `/accounts/${id}`),
-  save: (id: number, characterId: number) => api<SaveView>("GET", `/accounts/${id}/characters/${characterId}/save`),
-  editSlot: (id: number, characterId: number, edit: SlotEdit) =>
-    api<Ok>("PUT", `/accounts/${id}/characters/${characterId}/save/slot`, edit),
-  setXp: (id: number, characterId: number, edit: XpEdit) =>
-    api<Ok>("PUT", `/accounts/${id}/characters/${characterId}/save/xp`, edit),
+  save: (id: number, characterId: number, realmId: number | null) =>
+    api<SaveView>("GET", `/accounts/${id}/characters/${characterId}/save${realmQuery(realmId)}`),
+  editSlot: (id: number, characterId: number, realmId: number | null, edit: SlotEdit) =>
+    api<Ok>("PUT", `/accounts/${id}/characters/${characterId}/save/slot${realmQuery(realmId)}`, edit),
+  setXp: (id: number, characterId: number, realmId: number | null, edit: XpEdit) =>
+    api<Ok>("PUT", `/accounts/${id}/characters/${characterId}/save/xp${realmQuery(realmId)}`, edit),
   kick: (id: number, characterId: number) => api<Ok>("POST", `/accounts/${id}/characters/${characterId}/kick`),
   catalogMeta: () => api<CatalogMeta>("GET", "/save-catalog/meta"),
   searchObjs: (q: string) => api<CatalogObj[]>("GET", `/save-catalog/objs?${new URLSearchParams({ q })}`),

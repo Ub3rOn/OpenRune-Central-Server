@@ -40,6 +40,17 @@ internal suspend fun RoutingContext.idParam(name: String): Long? =
         null
     }
 
+internal class RealmParam(val realmId: Int?)
+
+/** The optional `realmId` query parameter; answers 404 and returns null when it is not a number. */
+internal suspend fun RoutingContext.realmParam(): RealmParam? {
+    val raw = call.request.queryParameters["realmId"] ?: return RealmParam(null)
+    return raw.toIntOrNull()?.let(::RealmParam) ?: run {
+        call.respondError(404, "Realm not found")
+        null
+    }
+}
+
 internal suspend fun RoutingContext.intIdParam(name: String): Int? {
     val id = call.longParam(name)
     if (id == null || id !in Int.MIN_VALUE..Int.MAX_VALUE) {
@@ -70,7 +81,8 @@ fun Route.accountRoutes(deps: AdminRouteDeps) {
         staff(deps) { actor ->
             val id = idParam("id") ?: return@staff
             val cid = idParam("cid") ?: return@staff
-            call.respondResult(deps.saves.view(actor, id, cid))
+            val realm = realmParam() ?: return@staff
+            call.respondResult(deps.saves.view(actor, id, cid, realm.realmId))
         }
     }
 

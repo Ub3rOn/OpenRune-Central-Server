@@ -37,6 +37,7 @@ data class RealmRow(
     val autoAssignDisplayNames: Boolean,
     val playerXpRateInHundreds: Int,
     val globalXpRateInHundreds: Int,
+    val savePrefix: String? = null,
 )
 
 class RealmAdminService(private val dataSource: DataSource, private val audit: AdminAuditRepository) {
@@ -50,6 +51,7 @@ class RealmAdminService(private val dataSource: DataSource, private val audit: A
             validate(conn, input)
             if (exists(conn, input.realmId)) fail(409, "Realm ${input.realmId} already exists")
             conn.update("realm_insert", input.realmId, *fieldParams(input).toTypedArray())
+            conn.update("realm_save_prefix_set", freeSavePrefix(conn, input.realmId), input.realmId)
             log(conn, actor, "realm.create", input.realmId, null)
             OkResult()
         }
@@ -60,9 +62,11 @@ class RealmAdminService(private val dataSource: DataSource, private val audit: A
             validate(conn, input, ignoreRealm = realmId)
             if (input.realmId != realmId) {
                 if (exists(conn, input.realmId)) fail(409, "Realm ${input.realmId} already exists")
+                val savePrefix = conn.queryOne("realm_save_prefix_get", realmId) { it.getString("save_prefix") }
                 conn.update("realm_rename_copy", input.realmId, realmId)
                 conn.update("realm_rename_worlds", input.realmId, realmId)
                 conn.update("realm_delete", realmId)
+                conn.update("realm_save_prefix_set", savePrefix, input.realmId)
             }
             conn.update("realm_update", *(fieldParams(input) + input.realmId).toTypedArray())
             log(conn, actor, "realm.update", input.realmId, realmId.takeIf { it != input.realmId })
@@ -82,6 +86,17 @@ class RealmAdminService(private val dataSource: DataSource, private val audit: A
     private fun <T> edit(actor: AdminPrincipal, block: (Connection) -> T): AdminResult<T> {
         AdminPolicy.check(actor.rank, AdminAction.EditWorlds).failOn()?.let { return it }
         return dataSource.inAdminTransaction(block)
+    }
+
+    /**
+     * `realm<id>`, unless a renamed realm still uses it or a deleted realm left its saves behind: a
+     * new realm has to start empty, so it then gets a numbered variant.
+     */
+    private fun freeSavePrefix(conn: Connection, realmId: Int): String {
+        val base = "realm$realmId"
+        return generateSequence(1) { it + 1 }
+            .map { if (it == 1) base else "${base}_$it" }
+            .first { conn.queryOne("realm_save_prefix_taken", it, it) { true } == null }
     }
 
     private fun exists(conn: Connection, realmId: Int) = conn.queryOne("realm_exists", realmId) { true } != null
@@ -137,5 +152,6 @@ class RealmAdminService(private val dataSource: DataSource, private val audit: A
             autoAssignDisplayNames = rs.getInt("auto_assign_display_names") != 0,
             playerXpRateInHundreds = rs.getInt("player_xp_rate_in_hundreds"),
             globalXpRateInHundreds = rs.getInt("global_xp_rate_in_hundreds"),
+            savePrefix = rs.getString("save_prefix"),
         )
 }

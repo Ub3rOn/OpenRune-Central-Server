@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, errorText, type CatalogMeta, type SaveView, type SlotRow, type SlotValue } from "@/adminApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ItemPicker } from "./ItemPicker";
-import { NativeSelect, Notice } from "./ui";
+import { FieldRow, NativeSelect, Notice } from "./ui";
 
 const STAT_NAMES = [
   "Attack", "Defence", "Strength", "Hitpoints", "Ranged", "Prayer", "Magic", "Cooking", "Woodcutting",
@@ -37,17 +37,22 @@ export function SaveBlock({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [xpDraft, setXpDraft] = useState<Record<number, string>>({});
   const [addInv, setAddInv] = useState("");
+  const [realmId, setRealmId] = useState<number | null>(null);
   const online = onlineWorldId != null;
 
+  const latest = useRef(0);
+
   const load = useCallback(() => {
-    adminApi.save(accountId, characterId).then(
+    const request = ++latest.current;
+    adminApi.save(accountId, characterId, realmId).then(
       (s) => {
+        if (request !== latest.current) return;
         setSave(s);
         setXpDraft({});
       },
-      (e) => setError(errorText(e)),
+      (e) => request === latest.current && setError(errorText(e)),
     );
-  }, [accountId, characterId]);
+  }, [accountId, characterId, realmId]);
 
   useEffect(() => {
     setSave(null);
@@ -80,8 +85,24 @@ export function SaveBlock({
   if (!save) {
     return error ? <Notice error={error} /> : <p className="text-sm text-muted-foreground">Loading save…</p>;
   }
+  const realmPicker = save.realms.length > 1 && (
+    <FieldRow label="Realm" htmlFor="save-realm">
+      <NativeSelect id="save-realm" className="w-56" value={save.realmId ?? ""} disabled={busy} onChange={(e) => setRealmId(Number(e.target.value))}>
+        {save.realms.map((r) => (
+          <option key={r.realmId} value={r.realmId}>
+            {r.name} (#{r.realmId})
+          </option>
+        ))}
+      </NativeSelect>
+    </FieldRow>
+  );
   if (!save.hasSave) {
-    return <p className="text-sm text-muted-foreground">This character has no save yet.</p>;
+    return (
+      <div className="space-y-3">
+        {realmPicker}
+        <p className="text-sm text-muted-foreground">This character has no save in this realm yet.</p>
+      </div>
+    );
   }
 
   const catalogLoaded = meta?.loaded === true;
@@ -98,7 +119,7 @@ export function SaveBlock({
       return;
     }
     run(
-      () => adminApi.editSlot(accountId, characterId, { inv: edit.inv, slot: edit.slot, expected: edit.expected, value: { obj: edit.obj, count } }),
+      () => adminApi.editSlot(accountId, characterId, save.realmId, { inv: edit.inv, slot: edit.slot, expected: edit.expected, value: { obj: edit.obj, count } }),
       edit.slot === null ? `Item added to ${invLabel(edit.inv)}.` : `Slot ${edit.slot} of ${invLabel(edit.inv)} changed.`,
     );
   };
@@ -140,7 +161,7 @@ export function SaveBlock({
               onClick={() =>
                 window.confirm(`Remove ${s.obj.replace(/^obj\./, "")} from slot ${s.slot}?`) &&
                 run(
-                  () => adminApi.editSlot(accountId, characterId, { inv, slot: s.slot, expected: { obj: s.obj, count: s.count }, value: null }),
+                  () => adminApi.editSlot(accountId, characterId, save.realmId, { inv, slot: s.slot, expected: { obj: s.obj, count: s.count }, value: null }),
                   `Slot ${s.slot} of ${invLabel(inv)} cleared.`,
                 )
               }
@@ -155,6 +176,7 @@ export function SaveBlock({
 
   return (
     <div className="space-y-3">
+      {realmPicker}
       <p className="text-sm">
         Position {save.x}, {save.z} (plane {save.plane}) · run energy {Math.round(save.runEnergy / 100)}% · total level {total}
       </p>
@@ -195,7 +217,7 @@ export function SaveBlock({
                         disabled={busy || xpDraft[s.statId] === undefined || Number(xpDraft[s.statId]) === s.xp}
                         onClick={() =>
                           run(
-                            () => adminApi.setXp(accountId, characterId, { statId: s.statId, expectedXp: s.xp, xp: Number(xpDraft[s.statId]) }),
+                            () => adminApi.setXp(accountId, characterId, save.realmId, { statId: s.statId, expectedXp: s.xp, xp: Number(xpDraft[s.statId]) }),
                             `${statName(s.statId)} XP set.`,
                           )
                         }

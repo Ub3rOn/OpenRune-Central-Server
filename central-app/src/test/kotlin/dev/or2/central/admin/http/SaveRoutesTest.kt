@@ -80,6 +80,20 @@ class SaveRoutesTest {
         }
 
     @Test
+    fun unknownRealmIdIs404() =
+        testApplication {
+            val client = adminApp(AdminHttpTestSupport.deps(catalog))
+            client.loginAs("Boss")
+            val path = "/api/admin/accounts/$target/characters/$char/save"
+            for (realmId in listOf("99", "abc")) {
+                assertEquals(HttpStatusCode.NotFound, client.get("$path?realmId=$realmId").status)
+                val res = client.put("$path/slot?realmId=$realmId") { jsonWrite(addCoins) }
+                assertEquals(HttpStatusCode.NotFound, res.status)
+            }
+            assertEquals(0, AdminTestDb.scalarLong("SELECT count(*) FROM main.inventory_objs WHERE character_id = ?", char))
+        }
+
+    @Test
     fun editWithoutCatalogIs503() =
         testApplication {
             val client = adminApp()

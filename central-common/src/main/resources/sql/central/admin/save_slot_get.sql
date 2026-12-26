@@ -1,3 +1,3 @@
 SELECT obj, count, vars
-FROM main.inventory_objs
+FROM {schema}.inventory_objs
 WHERE character_id = ? AND inv = ? AND slot = ?

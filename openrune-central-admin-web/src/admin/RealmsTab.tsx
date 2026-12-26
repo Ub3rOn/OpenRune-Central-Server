@@ -69,6 +69,7 @@ export function RealmsTab({ me }: { me: Me }) {
             <TableHead>Name</TableHead>
             <TableHead>Spawn</TableHead>
             <TableHead>XP rate</TableHead>
+            <TableHead>Save prefix</TableHead>
             <TableHead>Dev</TableHead>
             <TableHead>Registration required</TableHead>
           </TableRow>
@@ -80,6 +81,7 @@ export function RealmsTab({ me }: { me: Me }) {
               <TableCell>{r.name}</TableCell>
               <TableCell className="font-mono text-xs">{r.spawnCoord}</TableCell>
               <TableCell>{r.playerXpRateInHundreds / 100}x</TableCell>
+              <TableCell className="font-mono text-xs">{r.savePrefix ?? "—"}</TableCell>
               <TableCell>{r.devMode ? "yes" : ""}</TableCell>
               <TableCell>{r.requireRegistration ? "yes" : "no"}</TableCell>
             </TableRow>
@@ -103,6 +105,11 @@ export function RealmsTab({ me }: { me: Me }) {
               <FieldRow label="Description" htmlFor="r-desc">
                 <Input id="r-desc" value={form.description ?? ""} onChange={(e) => set({ description: e.target.value })} />
               </FieldRow>
+              {editing.originalId != null && (
+                <FieldRow label="Save prefix (fixed)" htmlFor="r-prefix">
+                  <Input id="r-prefix" readOnly value={realms.find((r) => r.realmId === editing.originalId)?.savePrefix ?? "none (original saves)"} />
+                </FieldRow>
+              )}
               <FieldRow label="Login message" htmlFor="r-msg">
                 <Input id="r-msg" value={form.loginMessage ?? ""} onChange={(e) => set({ loginMessage: e.target.value })} />
               </FieldRow>

@@ -31,8 +31,10 @@ fun <T> DataSource.inAdminTransaction(block: (Connection) -> T): AdminResult<T> 
 
 fun fail(status: Int, message: String): Nothing = throw AdminFailure(status, message)
 
-fun Connection.statement(name: String, vararg params: Any?): PreparedStatement {
-    val ps = prepareStatement(OpenRuneSql.text("central/admin/$name.sql"))
+/** [schema] fills the `{schema}` placeholder of the player-save statements. */
+fun Connection.statement(name: String, vararg params: Any?, schema: SaveSchema? = null): PreparedStatement {
+    val text = OpenRuneSql.text("central/admin/$name.sql")
+    val ps = prepareStatement(if (schema == null) text else text.replace("{schema}", "\"${schema.name}\""))
     params.forEachIndexed { i, value -> ps.bind(i + 1, value) }
     return ps
 }
@@ -49,17 +51,18 @@ private fun PreparedStatement.bind(index: Int, value: Any?) {
     }
 }
 
-fun <T> Connection.queryList(name: String, vararg params: Any?, map: (ResultSet) -> T): List<T> =
-    statement(name, *params).use { ps ->
+fun <T> Connection.queryList(name: String, vararg params: Any?, schema: SaveSchema? = null, map: (ResultSet) -> T): List<T> =
+    statement(name, *params, schema = schema).use { ps ->
         ps.executeQuery().use { rs ->
             buildList { while (rs.next()) add(map(rs)) }
         }
     }
 
-fun <T> Connection.queryOne(name: String, vararg params: Any?, map: (ResultSet) -> T): T? =
-    queryList(name, *params, map = map).firstOrNull()
+fun <T> Connection.queryOne(name: String, vararg params: Any?, schema: SaveSchema? = null, map: (ResultSet) -> T): T? =
+    queryList(name, *params, schema = schema, map = map).firstOrNull()
 
-fun Connection.update(name: String, vararg params: Any?): Int = statement(name, *params).use { it.executeUpdate() }
+fun Connection.update(name: String, vararg params: Any?, schema: SaveSchema? = null): Int =
+    statement(name, *params, schema = schema).use { it.executeUpdate() }
 
 fun ResultSet.longOrNull(column: String): Long? = getLong(column).takeUnless { wasNull() }
 

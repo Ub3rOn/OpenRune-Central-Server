@@ -1,4 +1,4 @@
 SELECT inv, slot, obj, count
-FROM main.inventory_objs
+FROM {schema}.inventory_objs
 WHERE character_id = ?
 ORDER BY inv, slot

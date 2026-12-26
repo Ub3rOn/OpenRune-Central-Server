@@ -1,6 +1,16 @@
--- Stats are per world type, so the gate sums every mode via the cross-mode view.
+-- Stats are per save schema. Only the schemas of the target world's realm count: a realm with a
+-- save prefix owns the schemas named <prefix>_<world type>, a realm without one owns the rest.
 SELECT COALESCE(SUM(s.base_level), 0)::int AS total_level
 FROM stats_all s
 INNER JOIN account_characters c ON c.id = s.character_id
+INNER JOIN worlds w ON w.world_id = ?
+INNER JOIN realms r ON r.realm_id = w.realm_id
 WHERE s.character_id = ?
   AND c.account_id = ?
+  AND CASE
+      WHEN r.save_prefix IS NOT NULL THEN starts_with(s.world_type, r.save_prefix || '_')
+      ELSE NOT EXISTS (
+          SELECT 1 FROM realms o
+          WHERE o.save_prefix IS NOT NULL AND starts_with(s.world_type, o.save_prefix || '_')
+      )
+  END

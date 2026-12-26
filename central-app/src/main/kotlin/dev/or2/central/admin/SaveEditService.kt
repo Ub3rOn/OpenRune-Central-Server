@@ -20,7 +20,7 @@ data class SlotEdit(val inv: String, val slot: Int? = null, val expected: SlotVa
 data class XpEdit(val statId: Int, val expectedXp: Int, val xp: Int)
 
 /**
- * Changes an offline character's `main` save. Every edit runs in one transaction that locks the
+ * Changes an offline character's save in one realm. Every edit runs in one transaction that locks the
  * progress row, refuses while the character has a session or presence, checks that the panel saw the
  * current value, and bumps `save_version` so an older in-memory save on a game server is refused.
  */
@@ -31,36 +31,47 @@ class SaveEditService(
 ) {
     private data class StoredSlot(val obj: String, val count: Int, val vars: Int)
 
-    fun editSlot(actor: AdminPrincipal, accountId: Long, characterId: Long, edit: SlotEdit): AdminResult<Unit> {
+    fun editSlot(actor: AdminPrincipal, accountId: Long, characterId: Long, edit: SlotEdit, realmId: Int? = null): AdminResult<Unit> {
         AdminPolicy.check(actor.rank, AdminAction.EditSave).failOn()?.let { return it }
         val catalog = catalog() ?: return NO_CATALOG
+        val schema =
+            when (val selected = dataSource.selectSave(realmId)) {
+                is AdminResult.Ok -> selected.value.schema
+                is AdminResult.Fail -> return selected
+            }
         return dataSource.inAdminTransaction { conn ->
-            lockOffline(conn, accountId, characterId)
+            lockOffline(conn, schema, accountId, characterId)
             val inv = catalog.inv(edit.inv) ?: fail(400, "Unknown inventory")
             val slot = edit.slot
             if (slot == null) {
-                add(conn, catalog, inv, actor, accountId, characterId, edit.value ?: fail(400, "Nothing to add"))
+                add(conn, schema, catalog, inv, actor, accountId, characterId, edit.value ?: fail(400, "Nothing to add"))
             } else {
-                set(conn, catalog, inv, actor, accountId, characterId, slot, edit)
+                set(conn, schema, catalog, inv, actor, accountId, characterId, slot, edit)
             }
-            conn.update("save_version_bump", characterId)
+            conn.update("save_version_bump", characterId, schema = schema)
             Unit
         }
     }
 
-    fun setXp(actor: AdminPrincipal, accountId: Long, characterId: Long, edit: XpEdit): AdminResult<Unit> {
+    fun setXp(actor: AdminPrincipal, accountId: Long, characterId: Long, edit: XpEdit, realmId: Int? = null): AdminResult<Unit> {
         AdminPolicy.check(actor.rank, AdminAction.EditSave).failOn()?.let { return it }
         val catalog = catalog() ?: return NO_CATALOG
+        val schema =
+            when (val selected = dataSource.selectSave(realmId)) {
+                is AdminResult.Ok -> selected.value.schema
+                is AdminResult.Fail -> return selected
+            }
         return dataSource.inAdminTransaction { conn ->
-            lockOffline(conn, accountId, characterId)
+            lockOffline(conn, schema, accountId, characterId)
             catalog.stat(edit.statId) ?: fail(400, "Unknown skill")
             if (edit.xp !in 0..XpTable.MAX_XP) fail(400, "XP must be between 0 and ${XpTable.MAX_XP}")
-            val before = conn.queryOne("save_stat_get", characterId, edit.statId) { rs -> rs.getInt("fine_xp") / FINE_XP_PER_XP to rs.getInt("base_level") }
+            val before = conn.queryOne("save_stat_get", characterId, edit.statId, schema = schema) { rs -> rs.getInt("fine_xp") / FINE_XP_PER_XP to rs.getInt("base_level") }
             if ((before?.first ?: 0) != edit.expectedXp) fail(409, SAVE_CHANGED)
             val level = XpTable.levelForXp(edit.xp)
-            conn.update("save_stat_upsert", characterId, edit.statId, level, level, edit.xp * FINE_XP_PER_XP)
-            conn.update("save_version_bump", characterId)
+            conn.update("save_stat_upsert", characterId, edit.statId, level, level, edit.xp * FINE_XP_PER_XP, schema = schema)
+            conn.update("save_version_bump", characterId, schema = schema)
             audit(conn, actor, "save.xp", accountId) {
+                put("schema", JsonPrimitive(schema.name))
                 put("characterId", JsonPrimitive(characterId))
                 put("statId", JsonPrimitive(edit.statId))
                 put("beforeXp", JsonPrimitive(before?.first ?: 0))
@@ -72,10 +83,10 @@ class SaveEditService(
         }
     }
 
-    private fun lockOffline(conn: Connection, accountId: Long, characterId: Long) {
+    private fun lockOffline(conn: Connection, schema: SaveSchema, accountId: Long, characterId: Long) {
         conn.queryOne("character_belongs_to_account", characterId, accountId) { true } ?: fail(404, "Character not found")
         val (online, recentlyOnline) =
-            conn.queryOne("save_lock_progress", characterId) { rs ->
+            conn.queryOne("save_lock_progress", characterId, schema = schema) { rs ->
                 (rs.longOrNull("online_central_world_id") != null) to rs.getBoolean("recently_online")
             } ?: fail(404, "Character has no save")
         if (online || conn.queryOne("save_session_exists", accountId, characterId) { true } != null) {
@@ -86,6 +97,7 @@ class SaveEditService(
 
     private fun set(
         conn: Connection,
+        schema: SaveSchema,
         catalog: SaveCatalog,
         inv: CatalogInv,
         actor: AdminPrincipal,
@@ -95,26 +107,27 @@ class SaveEditService(
         edit: SlotEdit,
     ) {
         if (slot !in 0 until inv.size) fail(400, "Slot out of range")
-        val current = conn.queryOne("save_slot_get", characterId, inv.name, slot) { rs -> StoredSlot(rs.getString("obj"), rs.getInt("count"), rs.getInt("vars")) }
+        val current = conn.queryOne("save_slot_get", characterId, inv.name, slot, schema = schema) { rs -> StoredSlot(rs.getString("obj"), rs.getInt("count"), rs.getInt("vars")) }
         if (current?.let { SlotValue(it.obj, it.count) } != edit.expected) fail(409, SAVE_CHANGED)
         val value = edit.value
         if (value == null) {
-            conn.update("save_slot_delete", characterId, inv.name, slot)
+            conn.update("save_slot_delete", characterId, inv.name, slot, schema = schema)
         } else {
             val obj = validate(catalog, inv, value)
             if (stacks(obj, inv)) {
-                val elsewhere = conn.queryList("save_inv_find_obj", characterId, inv.name, value.obj) { rs -> rs.getInt("slot") }.any { it != slot }
+                val elsewhere = conn.queryList("save_inv_find_obj", characterId, inv.name, value.obj, schema = schema) { rs -> rs.getInt("slot") }.any { it != slot }
                 if (elsewhere) fail(400, "This item is already in another slot")
             }
             val vars = if (current != null && current.obj == value.obj) current.vars else 0
-            conn.update("save_inv_ensure", characterId, inv.name)
-            conn.update("save_slot_upsert", characterId, inv.name, slot, value.obj, value.count, vars)
+            conn.update("save_inv_ensure", characterId, inv.name, schema = schema)
+            conn.update("save_slot_upsert", characterId, inv.name, slot, value.obj, value.count, vars, schema = schema)
         }
-        auditSlot(conn, actor, accountId, characterId, inv.name, slot, current?.let { SlotValue(it.obj, it.count) }, value)
+        auditSlot(conn, schema, actor, accountId, characterId, inv.name, slot, current?.let { SlotValue(it.obj, it.count) }, value)
     }
 
     private fun add(
         conn: Connection,
+        schema: SaveSchema,
         catalog: SaveCatalog,
         inv: CatalogInv,
         actor: AdminPrincipal,
@@ -123,23 +136,23 @@ class SaveEditService(
         value: SlotValue,
     ) {
         val obj = validate(catalog, inv, value)
-        conn.update("save_inv_ensure", characterId, inv.name)
+        conn.update("save_inv_ensure", characterId, inv.name, schema = schema)
         if (stacks(obj, inv)) {
-            val existing = conn.queryOne("save_inv_find_obj", characterId, inv.name, value.obj) { rs -> rs.getInt("slot") to rs.getInt("count") }
+            val existing = conn.queryOne("save_inv_find_obj", characterId, inv.name, value.obj, schema = schema) { rs -> rs.getInt("slot") to rs.getInt("count") }
             if (existing != null) {
                 val (slot, count) = existing
                 val total = count.toLong() + value.count
                 if (total > Int.MAX_VALUE) fail(400, "Stack would overflow")
-                val vars = conn.queryOne("save_slot_get", characterId, inv.name, slot) { rs -> rs.getInt("vars") } ?: 0
-                conn.update("save_slot_upsert", characterId, inv.name, slot, value.obj, total.toInt(), vars)
-                auditSlot(conn, actor, accountId, characterId, inv.name, slot, SlotValue(value.obj, count), SlotValue(value.obj, total.toInt()))
+                val vars = conn.queryOne("save_slot_get", characterId, inv.name, slot, schema = schema) { rs -> rs.getInt("vars") } ?: 0
+                conn.update("save_slot_upsert", characterId, inv.name, slot, value.obj, total.toInt(), vars, schema = schema)
+                auditSlot(conn, schema, actor, accountId, characterId, inv.name, slot, SlotValue(value.obj, count), SlotValue(value.obj, total.toInt()))
                 return
             }
         }
-        val used = conn.queryList("save_inv_slots", characterId, inv.name) { rs -> rs.getInt("slot") }.toSet()
+        val used = conn.queryList("save_inv_slots", characterId, inv.name, schema = schema) { rs -> rs.getInt("slot") }.toSet()
         val slot = (0 until inv.size).firstOrNull { it !in used } ?: fail(400, "Inventory is full")
-        conn.update("save_slot_upsert", characterId, inv.name, slot, value.obj, value.count, 0)
-        auditSlot(conn, actor, accountId, characterId, inv.name, slot, null, value)
+        conn.update("save_slot_upsert", characterId, inv.name, slot, value.obj, value.count, 0, schema = schema)
+        auditSlot(conn, schema, actor, accountId, characterId, inv.name, slot, null, value)
     }
 
     private fun validate(catalog: SaveCatalog, inv: CatalogInv, value: SlotValue): CatalogObj {
@@ -153,6 +166,7 @@ class SaveEditService(
 
     private fun auditSlot(
         conn: Connection,
+        schema: SaveSchema,
         actor: AdminPrincipal,
         accountId: Long,
         characterId: Long,
@@ -162,6 +176,7 @@ class SaveEditService(
         after: SlotValue?,
     ) {
         audit(conn, actor, "save.slot", accountId) {
+            put("schema", JsonPrimitive(schema.name))
             put("characterId", JsonPrimitive(characterId))
             put("inv", JsonPrimitive(inv))
             put("slot", JsonPrimitive(slot))

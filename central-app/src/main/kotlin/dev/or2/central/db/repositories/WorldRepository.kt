@@ -108,12 +108,13 @@ class WorldRepository(
         }
     }
 
-    fun characterTotalBaseLevel(characterId: Int, accountId: Long): Int? {
+    fun characterTotalBaseLevel(worldId: Int, characterId: Int, accountId: Long): Int? {
         val sql = OpenRuneSql.text("game/world/character_total_base_level.sql")
         return dataSource.connection.use { conn ->
             conn.prepareStatement(sql).use { ps ->
-                ps.setInt(1, characterId)
-                ps.setLong(2, accountId)
+                ps.setInt(1, worldId)
+                ps.setInt(2, characterId)
+                ps.setLong(3, accountId)
                 ps.executeQuery().use { rs ->
                     if (!rs.next()) null else rs.getInt(1)
                 }

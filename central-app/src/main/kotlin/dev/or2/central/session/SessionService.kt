@@ -290,7 +290,7 @@ class SessionService(
         var ok = false
         val total =
             if (anyLevel && characterId != null) {
-                worldRepository.characterTotalBaseLevel(characterId, accountId)
+                worldRepository.characterTotalBaseLevel(connection.worldId, characterId, accountId)
             } else {
                 null
             }

@@ -39,8 +39,9 @@ fun Route.saveCatalogRoutes(deps: AdminRouteDeps) {
         staff(deps) { actor ->
             val id = idParam("id") ?: return@staff
             val cid = idParam("cid") ?: return@staff
+            val realm = realmParam() ?: return@staff
             val body = call.readBody<SlotEdit>() ?: return@staff
-            call.respondResult(deps.saveEdits.editSlot(actor, id, cid, body).map { OkResponse() })
+            call.respondResult(deps.saveEdits.editSlot(actor, id, cid, body, realm.realmId).map { OkResponse() })
         }
     }
 
@@ -48,8 +49,9 @@ fun Route.saveCatalogRoutes(deps: AdminRouteDeps) {
         staff(deps) { actor ->
             val id = idParam("id") ?: return@staff
             val cid = idParam("cid") ?: return@staff
+            val realm = realmParam() ?: return@staff
             val body = call.readBody<XpEdit>() ?: return@staff
-            call.respondResult(deps.saveEdits.setXp(actor, id, cid, body).map { OkResponse() })
+            call.respondResult(deps.saveEdits.setXp(actor, id, cid, body, realm.realmId).map { OkResponse() })
         }
     }
 

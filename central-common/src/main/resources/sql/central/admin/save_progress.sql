@@ -1,3 +1,3 @@
 SELECT x, z, level, run_energy
-FROM main.character_progress
+FROM {schema}.character_progress
 WHERE character_id = ?

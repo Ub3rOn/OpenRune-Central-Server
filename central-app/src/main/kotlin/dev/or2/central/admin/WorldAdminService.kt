@@ -1,5 +1,6 @@
 package dev.or2.central.admin
 
+import dev.or2.central.db.FlywayMigrator
 import java.security.SecureRandom
 import java.sql.Connection
 import java.sql.Timestamp
@@ -133,7 +134,7 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
         edit(actor) { conn ->
             if (!exists(conn, worldId)) fail(404, "World not found")
             conn.update("world_delete_sessions", worldId)
-            conn.update("world_clear_progress_links", worldId, worldId, worldId, worldId)
+            conn.updateSaves(saveSchemas(), "world_clear_progress_links", worldId, worldId, worldId, worldId)
             conn.update("world_delete", worldId)
             log(conn, actor, "world.delete") { put("worldId", JsonPrimitive(worldId)) }
             OkResult()
@@ -229,12 +230,17 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
 
     private fun worldsJson(worldIds: List<Int>?) = worldIds?.let { ids -> JsonArray(ids.map { JsonPrimitive(it) }) } ?: JsonPrimitive("all")
 
+    private fun saveSchemas() = FlywayMigrator.worldTypeSchemas(dataSource)
+
     private fun exists(conn: Connection, worldId: Int) = conn.queryOne("world_exists", worldId) { true } != null
 
     private fun rename(conn: Connection, from: Int, to: Int) {
         if (exists(conn, to)) fail(409, "World $to already exists")
         conn.update("world_rename_copy", to, from)
         for (step in RENAME_STEPS) conn.update(step, to, from)
+        val schemas = saveSchemas()
+        conn.updateSaves(schemas, "world_rename_progress_world", to, from)
+        conn.updateSaves(schemas, "world_rename_progress_online", to, from)
         conn.update("world_delete", from)
     }
 
@@ -288,8 +294,6 @@ class WorldAdminService(private val dataSource: DataSource, private val audit: A
             listOf(
                 "world_rename_whitelist",
                 "world_rename_sessions",
-                "world_rename_progress_world",
-                "world_rename_progress_online",
                 "world_rename_online_samples",
                 "world_rename_reboot_schedules",
                 "world_rename_broadcast_log",
