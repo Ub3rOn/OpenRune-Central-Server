@@ -35,6 +35,21 @@ class AdminMigrationTest {
     }
 
     @Test
+    fun accountDiscordRolesTableStartsEmptyAndFollowsAccount() {
+        val account = AdminTestDb.insertAccount("Player3", "x", "")
+        AdminTestDb.scalarLong("INSERT INTO account_discord_roles (account_id) VALUES (?) RETURNING account_id", account)
+        assertEquals(
+            1,
+            AdminTestDb.scalarLong(
+                "SELECT count(*) FROM account_discord_roles WHERE account_id = ? AND wanted = '{}' AND managed = '{}' AND applied_discord_id IS NULL AND updated_at IS NOT NULL",
+                account,
+            ),
+        )
+        AdminTestDb.scalarLong("DELETE FROM accounts WHERE id = ? RETURNING id", account)
+        assertEquals(0, AdminTestDb.scalarLong("SELECT count(*) FROM account_discord_roles"))
+    }
+
+    @Test
     fun auditRepositoryWritesAndPages() {
         val actor = AdminTestDb.insertAccount("Boss", "x", "ADMINISTRATOR,OWNER")
         val repo = AdminAuditRepository(AdminTestDb.dataSource)

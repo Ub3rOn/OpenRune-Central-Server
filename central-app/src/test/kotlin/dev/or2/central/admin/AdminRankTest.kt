@@ -3,6 +3,7 @@ package dev.or2.central.admin
 import dev.or2.central.account.Rights
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class AdminRankTest {
     @Test fun parsesOwner() = assertEquals(AdminRank.OWNER, AdminRank.fromRightsColumn("ADMINISTRATOR,OWNER"))
@@ -30,4 +31,24 @@ class AdminRankTest {
     @Test
     fun gameStillSeesAdministratorForOwner() =
         assertEquals(Rights.ADMINISTRATOR, Rights.fromRightsColumn(rightsColumnFor(AdminRank.OWNER, "")))
+
+    @Test
+    fun `forum rank keeps OWNER and DEV`() {
+        assertEquals("MOD,OWNER,DEV", forumRightsColumn(AdminRank.MOD, "ADMINISTRATOR,OWNER,DEV"))
+    }
+
+    @Test
+    fun `forum rank NONE keeps OWNER`() {
+        assertEquals("OWNER", forumRightsColumn(AdminRank.PLAYER, "ADMINISTRATOR,OWNER"))
+    }
+
+    @Test
+    fun `forum rank replaces MOD with ADMINISTRATOR`() {
+        assertEquals("ADMINISTRATOR", forumRightsColumn(AdminRank.ADMIN, "MOD"))
+    }
+
+    @Test
+    fun `forum rank refuses OWNER`() {
+        assertFailsWith<IllegalArgumentException> { forumRightsColumn(AdminRank.OWNER, "") }
+    }
 }

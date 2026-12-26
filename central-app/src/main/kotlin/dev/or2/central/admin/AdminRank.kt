@@ -46,3 +46,18 @@ fun rightsColumnFor(rank: AdminRank, current: String?): String {
     val kept = tokens(current).filter { it !in RANK_TOKENS }.distinct()
     return (rankTokens + kept).joinToString(",")
 }
+
+/** Like [rightsColumnFor], but for forum sync, which never adds or removes `OWNER` or `DEV`. */
+fun forumRightsColumn(rank: AdminRank, current: String?): String {
+    require(rank != AdminRank.OWNER) { "The forum cannot grant OWNER" }
+    val tokens = tokens(current)
+    val rankTokens =
+        when (rank) {
+            AdminRank.ADMIN -> listOf("ADMINISTRATOR")
+            AdminRank.MOD -> listOf("MOD")
+            else -> emptyList()
+        }
+    val owner = tokens.filter { it == OWNER_TOKEN }
+    val kept = tokens.filter { it !in RANK_TOKENS }
+    return (rankTokens + owner + kept).distinct().joinToString(",")
+}
