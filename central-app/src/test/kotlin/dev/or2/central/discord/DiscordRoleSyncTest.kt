@@ -1,12 +1,27 @@
 package dev.or2.central.discord
 
 import dev.or2.central.discord.DiscordRoleSync.Companion.desiredRoles
+import dev.or2.central.discord.DiscordRoleSync.Companion.nicknameChange
 import dev.or2.central.roles.DiscordApplyStatus
+import dev.or2.central.roles.NicknameTarget
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
-private class FakeMember(override var roleIds: Set<Long>, private val refuses: Boolean = false) : RoleMember {
+private class FakeMember(
+    override var roleIds: Set<Long>,
+    private val refuses: Boolean = false,
+    override val nickname: String? = null,
+    override val nicknameBlocker: String? = null,
+    private val refusesNickname: Boolean = false,
+) : RoleMember {
+    val nicknames = mutableListOf<String?>()
+
+    override fun setNickname(value: String?) {
+        nicknames += value
+        check(!refusesNickname) { "Missing permissions" }
+    }
+
     override fun replaceRoles(ids: Set<Long>) {
         check(!refuses) { "Missing permissions" }
         roleIds = ids
@@ -68,6 +83,65 @@ class DiscordRoleSyncTest {
     @Test
     fun `a Discord error fails`() =
         assertEquals(DiscordApplyStatus.FAILED, syncWith(FakeMember(emptySet(), refuses = true)).give(111))
+
+    private fun named(name: String) = NicknameTarget(name, emptySet())
+
+    private fun DiscordRoleSync.rename(target: NicknameTarget) =
+        applyToUser(111, wanted = setOf(1L), managed = setOf(1L, 2L), nickname = target)
+
+    @Test
+    fun `nicknameChange sets the game name`() =
+        assertEquals(NicknameAction.Change("Jeroen G"), nicknameChange("bob", named("Jeroen G")))
+
+    @Test
+    fun `case-only difference is kept`() =
+        assertEquals(NicknameAction.Keep, nicknameChange("jeroen g", named("Jeroen G")))
+
+    @Test
+    fun `old name is cleared`() =
+        assertEquals(NicknameAction.Change(null), nicknameChange("Jeroen G", NicknameTarget(null, setOf("jeroen g"))))
+
+    @Test
+    fun `foreign nickname is left alone`() =
+        assertEquals(NicknameAction.Keep, nicknameChange("Captain", NicknameTarget(null, setOf("Jeroen G"))))
+
+    @Test
+    fun `changed nickname is applied`() {
+        val member = FakeMember(emptySet(), nickname = "bob")
+
+        assertEquals(DiscordApplyStatus.APPLIED, syncWith(member).rename(named("Jeroen G")))
+
+        assertEquals(listOf<String?>("Jeroen G"), member.nicknames)
+    }
+
+    @Test
+    fun `unchanged nickname makes no call`() {
+        val member = FakeMember(emptySet(), nickname = "Jeroen G")
+
+        assertEquals(DiscordApplyStatus.APPLIED, syncWith(member).rename(named("Jeroen G")))
+
+        assertEquals(emptyList(), member.nicknames)
+    }
+
+    @Test
+    fun `nickname refusal keeps roles applied`() {
+        val member = FakeMember(setOf(9L), nicknameBlocker = "missing Manage Nicknames")
+
+        assertEquals(DiscordApplyStatus.APPLIED, syncWith(member).rename(named("Jeroen G")))
+
+        assertEquals(setOf(1L, 9L), member.roleIds)
+        assertEquals(emptyList(), member.nicknames)
+    }
+
+    @Test
+    fun `nickname error keeps roles applied`() {
+        val member = FakeMember(setOf(9L), refusesNickname = true)
+
+        assertEquals(DiscordApplyStatus.APPLIED, syncWith(member).rename(named("Jeroen G")))
+
+        assertEquals(setOf(1L, 9L), member.roleIds)
+        assertEquals(listOf<String?>("Jeroen G"), member.nicknames)
+    }
 
     @Test
     fun `unbound bot is offline`() {

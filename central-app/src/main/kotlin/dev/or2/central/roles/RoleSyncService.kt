@@ -19,9 +19,10 @@ import org.slf4j.LoggerFactory
 
 /**
  * Stores the rank and Discord roles the forum wants for an account and keeps Discord in line with
- * them. All Discord work runs on one thread as "sync Discord user D" jobs, which read the database
- * when they run, so a job that waited in the queue never applies outdated roles. A job that ends
- * FAILED is run again later, since nothing else would take the roles of a demoted member away.
+ * them, nickname included. All Discord work runs on one thread as "sync Discord user D" jobs, which
+ * read the database when they run, so a job that waited in the queue never applies outdated roles. A
+ * job that ends FAILED is run again later, since nothing else would take the roles of a demoted
+ * member away.
  */
 class RoleSyncService(
     private val dataSource: DataSource,
@@ -185,12 +186,27 @@ class RoleSyncService(
         val outcomes = mutableMapOf<Long, DiscordApplyStatus>()
         for ((user, rows) in losingFirst) {
             val wanted = rows.filter { it.discordId == user }.flatMap { it.wanted }.toSet()
-            val status = applier.applyToUser(user, wanted, rows.flatMap { it.managed + it.strip }.toSet())
+            val managed = rows.flatMap { it.managed + it.strip }.toSet()
+            val status = applier.applyToUser(user, wanted, managed, nicknameFor(user, rows))
             if (status != DiscordApplyStatus.APPLIED && status != DiscordApplyStatus.NOT_IN_GUILD) return status
             outcomes[user] = status
         }
         record(users.values.flatten().distinctBy { it.accountId }.sortedBy { it.accountId })
         return outcomes.getValue(discordUserId)
+    }
+
+    private fun nicknameFor(user: Long, rows: List<SyncRow>): NicknameTarget {
+        // Rows are ordered by account id, so the lowest one wins a tie in rank.
+        val name =
+            rows
+                .filter { it.discordId == user && !it.displayName.isNullOrBlank() }
+                .maxByOrNull { Rights.fromRightsColumn(it.rights).level }
+                ?.displayName
+        val left =
+            rows
+                .filter { it.appliedDiscordId == user && it.discordId != user }
+                .mapNotNull { row -> row.displayName?.takeIf { it.isNotBlank() } }
+        return NicknameTarget(name, left.toSet())
     }
 
     private fun Connection.connectedUsers(start: Long): Map<Long, List<SyncRow>> {
@@ -209,6 +225,8 @@ class RoleSyncService(
                         appliedDiscordId = it.getString(5)?.toLongOrNull(),
                         strip = it.roleIds(6),
                         updatedAt = it.getString(7),
+                        rights = it.getString(8).orEmpty(),
+                        displayName = it.getString(9),
                     )
                 }
             users[user] = rows
@@ -274,6 +292,8 @@ class RoleSyncService(
         val appliedDiscordId: Long?,
         val strip: Set<Long>,
         val updatedAt: String,
+        val rights: String,
+        val displayName: String?,
     )
 
     private fun ResultSet.account() = Account(getLong(1), getString(2).orEmpty(), getString(3)?.toLongOrNull())

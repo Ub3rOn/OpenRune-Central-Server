@@ -32,18 +32,31 @@ data class DiscordRoleInfo(val id: String, val name: String, val assignable: Boo
 @Serializable
 data class DiscordRoleList(val available: Boolean, val roles: List<DiscordRoleInfo>)
 
+/** The server nickname to set, or else the ones to take away because the account left this user. */
+data class NicknameTarget(val name: String?, val clearIfEquals: Set<String>) {
+    companion object {
+        val NONE = NicknameTarget(null, emptySet())
+    }
+}
+
 interface DiscordRoleApplier {
     /**
-     * Gives [discordUserId] the [wanted] roles and takes away the other [managed] ones. Only called
-     * from the role thread of [RoleSyncService].
+     * Gives [discordUserId] the [wanted] roles, takes away the other [managed] ones and updates the
+     * [nickname]. The status is about the roles only. Only called from the role thread of
+     * [RoleSyncService].
      */
-    fun applyToUser(discordUserId: Long, wanted: Set<Long>, managed: Set<Long>): DiscordApplyStatus
+    fun applyToUser(
+        discordUserId: Long,
+        wanted: Set<Long>,
+        managed: Set<Long>,
+        nickname: NicknameTarget = NicknameTarget.NONE,
+    ): DiscordApplyStatus
 
     fun roles(): DiscordRoleList
 }
 
 object NoDiscordRoles : DiscordRoleApplier {
-    override fun applyToUser(discordUserId: Long, wanted: Set<Long>, managed: Set<Long>) =
+    override fun applyToUser(discordUserId: Long, wanted: Set<Long>, managed: Set<Long>, nickname: NicknameTarget) =
         DiscordApplyStatus.BOT_OFFLINE
 
     override fun roles() = DiscordRoleList(available = false, roles = emptyList())

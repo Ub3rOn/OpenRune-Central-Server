@@ -4,6 +4,7 @@ import dev.or2.central.roles.DiscordApplyStatus
 import dev.or2.central.roles.DiscordRoleApplier
 import dev.or2.central.roles.DiscordRoleInfo
 import dev.or2.central.roles.DiscordRoleList
+import dev.or2.central.roles.NicknameTarget
 import net.dv8tion.jda.api.JDA
 import net.dv8tion.jda.api.Permission
 import net.dv8tion.jda.api.entities.Guild
@@ -25,9 +26,22 @@ internal interface RoleMember {
     val roleIds: Set<Long>
 
     fun replaceRoles(ids: Set<Long>)
+
+    val nickname: String?
+
+    /** Why the bot may not change the nickname, or null when it may. */
+    val nicknameBlocker: String?
+
+    fun setNickname(value: String?)
 }
 
-/** Gives and removes the forum-managed roles of guild members. */
+sealed interface NicknameAction {
+    data object Keep : NicknameAction
+
+    data class Change(val value: String?) : NicknameAction
+}
+
+/** Gives and removes the forum-managed roles of guild members and sets their nickname. */
 class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
     private val log = LoggerFactory.getLogger(DiscordRoleSync::class.java)
 
@@ -39,7 +53,12 @@ class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
         this.guild = guild
     }
 
-    override fun applyToUser(discordUserId: Long, wanted: Set<Long>, managed: Set<Long>): DiscordApplyStatus {
+    override fun applyToUser(
+        discordUserId: Long,
+        wanted: Set<Long>,
+        managed: Set<Long>,
+        nickname: NicknameTarget,
+    ): DiscordApplyStatus {
         val guild = guild ?: return DiscordApplyStatus.BOT_OFFLINE
         return try {
             val member = guild.member(discordUserId) ?: return DiscordApplyStatus.NOT_IN_GUILD
@@ -50,10 +69,25 @@ class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
                 log.warn("Discord roles {} of user {} skipped: missing or not assignable", skipped, discordUserId)
             }
             member.replaceRoles(desiredRoles(current, wanted, managed.intersect(assignable), assignable))
+            applyNickname(discordUserId, member, nickname)
             DiscordApplyStatus.APPLIED
         } catch (error: Exception) {
             log.warn("Discord roles for user {} failed: {}", discordUserId, error.message, error)
             DiscordApplyStatus.FAILED
+        }
+    }
+
+    private fun applyNickname(discordUserId: Long, member: RoleMember, target: NicknameTarget) {
+        try {
+            val change = nicknameChange(member.nickname, target) as? NicknameAction.Change ?: return
+            val blocker = member.nicknameBlocker
+            if (blocker != null) {
+                log.info("Discord nickname of user {} skipped: {}", discordUserId, blocker)
+                return
+            }
+            member.setNickname(change.value)
+        } catch (error: Exception) {
+            log.warn("Discord nickname of user {} skipped: {}", discordUserId, error.message)
         }
     }
 
@@ -69,6 +103,16 @@ class DiscordRoleSync(private val guildId: Long) : DiscordRoleApplier {
         /** Roles outside [managed] stay as they are; wanted roles missing from [existing] are skipped. */
         fun desiredRoles(current: Set<Long>, wanted: Set<Long>, managed: Set<Long>, existing: Set<Long>): Set<Long> =
             current - managed + wanted.intersect(existing)
+
+        fun nicknameChange(current: String?, target: NicknameTarget): NicknameAction {
+            val name = target.name
+            return when {
+                name != null ->
+                    if (current.equals(name, ignoreCase = true)) NicknameAction.Keep else NicknameAction.Change(name)
+                target.clearIfEquals.any { it.equals(current, ignoreCase = true) } -> NicknameAction.Change(null)
+                else -> NicknameAction.Keep
+            }
+        }
     }
 }
 
@@ -96,6 +140,20 @@ private class JdaRoleGuild(private val jda: JDA, private val guildId: Long) : Ro
 
             override fun replaceRoles(ids: Set<Long>) {
                 guild.modifyMemberRoles(member, ids.mapNotNull(guild::getRoleById)).complete()
+            }
+
+            override val nickname = member.nickname
+
+            override val nicknameBlocker =
+                when {
+                    member.isOwner -> "guild owner"
+                    !guild.selfMember.hasPermission(Permission.NICKNAME_MANAGE) -> "missing Manage Nicknames"
+                    !guild.selfMember.canInteract(member) -> "above the bot"
+                    else -> null
+                }
+
+            override fun setNickname(value: String?) {
+                guild.modifyNickname(member, value).complete()
             }
         }
     }

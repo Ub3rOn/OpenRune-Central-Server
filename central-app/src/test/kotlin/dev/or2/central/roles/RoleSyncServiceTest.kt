@@ -21,6 +21,7 @@ private const val FORUM_ID = 7
 private class FakeDiscord : DiscordRoleApplier {
     val held = ConcurrentHashMap<Long, Set<Long>>()
     val users = CopyOnWriteArrayList<Long>()
+    val nicknames = ConcurrentHashMap<Long, NicknameTarget>()
     val failing = ConcurrentHashMap<Long, DiscordApplyStatus>()
 
     @Volatile private var gate: CountDownLatch? = null
@@ -36,12 +37,18 @@ private class FakeDiscord : DiscordRoleApplier {
 
     fun release() = checkNotNull(gate).countDown()
 
-    override fun applyToUser(discordUserId: Long, wanted: Set<Long>, managed: Set<Long>): DiscordApplyStatus {
+    override fun applyToUser(
+        discordUserId: Long,
+        wanted: Set<Long>,
+        managed: Set<Long>,
+        nickname: NicknameTarget,
+    ): DiscordApplyStatus {
         gate?.let {
             entered.countDown()
             check(it.await(5, TimeUnit.SECONDS))
         }
         users += discordUserId
+        nicknames[discordUserId] = nickname
         failing[discordUserId]?.let { return it }
         held[discordUserId] = desiredRoles(held[discordUserId].orEmpty(), wanted, managed, setOf(1L, 2L, 3L, 9L))
         return DiscordApplyStatus.APPLIED
@@ -101,6 +108,62 @@ class RoleSyncServiceTest {
             block()
             conn.unwrap(PGConnection::class.java).getNotifications(500).orEmpty().map { it.parameter }
         }
+
+    private fun namedAccount(name: String, forumUserId: Int = FORUM_ID, rank: String = "NONE"): Long {
+        val id = forumAccount(forumUserId = forumUserId)
+        AdminTestDb.insertCharacter(id, name)
+        service.set(forumUserId, request(rank))
+        return id
+    }
+
+    @Test
+    fun `linked user gets the game name`() {
+        val id = namedAccount("Jeroen G")
+        AdminTestDb.insertCharacter(id, "Second")
+
+        link(id, "111")
+        service.awaitIdle()
+
+        assertEquals(NicknameTarget("Jeroen G", emptySet()), applier.nicknames[111])
+    }
+
+    @Test
+    fun `relink clears the old user only by name`() {
+        val id = namedAccount("Jeroen G")
+        link(id, "111")
+        service.awaitIdle()
+
+        link(id, "222")
+        service.awaitIdle()
+
+        assertEquals(NicknameTarget("Jeroen G", emptySet()), applier.nicknames[222])
+        assertEquals(NicknameTarget(null, setOf("Jeroen G")), applier.nicknames[111])
+    }
+
+    @Test
+    fun `highest rank names a shared Discord user`() {
+        val player = namedAccount("Player")
+        val mod = namedAccount("Modder", forumUserId = 8, rank = "MOD")
+        link(player, "111")
+        link(mod, "111")
+        service.awaitIdle()
+
+        assertEquals("Modder", applier.nicknames[111]?.name)
+
+        service.set(FORUM_ID, request("MOD"))
+        service.awaitIdle()
+
+        assertEquals("Player", applier.nicknames[111]?.name)
+    }
+
+    @Test
+    fun `account without character sets no name`() {
+        linkedAccount("111")
+        service.awaitIdle()
+
+        assertEquals(NicknameTarget.NONE, applier.nicknames[111])
+        assertEquals(setOf(1L), applier.held[111])
+    }
 
     @Test
     fun `set refuses OWNER and unknown ranks`() {
