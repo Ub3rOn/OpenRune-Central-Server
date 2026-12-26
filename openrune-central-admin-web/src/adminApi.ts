@@ -169,6 +169,42 @@ export type AuditEntry = {
   details: Record<string, unknown>;
 };
 
+export type NewsPost = {
+  id: number;
+  title: string;
+  body: string;
+  status: "draft" | "published";
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type NewsList = { posts: NewsPost[]; latest: NewsPost | null };
+export type NewsInput = { title: string; body: string };
+
+export type PollStatus = "draft" | "open" | "closed";
+export type PollSummary = {
+  id: number;
+  title: string;
+  description: string;
+  status: PollStatus;
+  effectiveStatus: PollStatus;
+  closesAt: string | null;
+  openedAt: string | null;
+  closedAt: string | null;
+  createdAt: string;
+  votes: number;
+};
+export type PollOption = { id: number; position: number; text: string; votes: number };
+export type PollQuestion = { id: number; position: number; text: string; options: PollOption[] };
+export type PollVote = { voterName: string; world: number | null; votedAt: string };
+export type PollDetail = PollSummary & { questions: PollQuestion[]; recentVotes: PollVote[] };
+export type PollInput = {
+  title: string;
+  description: string;
+  closesAt: string | null;
+  questions: { text: string; options: string[] }[];
+};
+
 type Ok = { ok: boolean };
 
 export const adminApi = {
@@ -221,6 +257,24 @@ export const adminApi = {
   updateRealm: (realmId: number, input: RealmRow) => api<Ok>("PUT", `/realms/${realmId}`, input),
   deleteRealm: (realmId: number) => api<Ok>("DELETE", `/realms/${realmId}`),
 
+  news: () => api<NewsList>("GET", "/news"),
+  createNews: (input: NewsInput) => api<NewsPost>("POST", "/news", input),
+  updateNews: (id: number, input: NewsInput) => api<NewsPost>("PUT", `/news/${id}`, input),
+  publishNews: (id: number, publishedAt: string | null) =>
+    api<NewsPost>("POST", `/news/${id}/publish`, publishedAt ? { publishedAt } : {}),
+  unpublishNews: (id: number) => api<NewsPost>("POST", `/news/${id}/unpublish`),
+  deleteNews: (id: number) => api<Ok>("DELETE", `/news/${id}`),
+
+  polls: () => api<PollSummary[]>("GET", "/polls"),
+  poll: (id: number) => api<PollDetail>("GET", `/polls/${id}`),
+  createPoll: (input: PollInput) => api<{ id: number }>("POST", "/polls", input),
+  updatePoll: (id: number, input: PollInput) => api<PollDetail>("PUT", `/polls/${id}`, input),
+  setPollStatus: (id: number, status: PollStatus) => api<PollDetail>("POST", `/polls/${id}/status`, { status }),
+  deletePoll: (id: number) => api<Ok>("DELETE", `/polls/${id}`),
+  clearPollVotes: (id: number) => api<{ removed: number }>("DELETE", `/polls/${id}/votes`),
+  testVote: (id: number, voterName: string, answers: number[]) =>
+    api<PollDetail>("POST", `/polls/${id}/test-vote`, { voterName, answers }),
+
   audit: (page: number) => api<Page<AuditEntry>>("GET", `/audit?page=${page}&pageSize=50`),
 };
 
@@ -230,4 +284,17 @@ export function formatDate(iso: string | null | undefined): string {
   }
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("en-GB");
+}
+
+/** Value for a datetime-local input, in the browser's time zone. */
+export function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) {
+    return "";
+  }
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+export function fromLocalInput(local: string): string | null {
+  return local ? new Date(local).toISOString() : null;
 }

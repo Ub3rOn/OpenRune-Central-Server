@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import { adminApi, rankAtLeast, RANK_LABEL, type Me } from "@/adminApi";
 import { AccountsTab } from "./AccountsTab";
 import { AuditTab } from "./AuditTab";
+import { NewsTab } from "./NewsTab";
+import { PollsTab } from "./PollsTab";
 import { RealmsTab } from "./RealmsTab";
 import { WorldsTab } from "./WorldsTab";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-export type AdminSectionId = "accounts" | "worlds" | "realms" | "audit";
+export type AdminSectionId = "accounts" | "worlds" | "realms" | "news" | "polls" | "audit";
 
 const ME_REFRESH_MS = 60_000;
 
@@ -23,13 +25,15 @@ export function AdminShell({ me: initialMe, onLogout }: { me: Me; onLogout: () =
     return () => window.clearInterval(timer);
   }, [section]);
 
-  const visibleSection = section === "audit" && !rankAtLeast(me.rank, "ADMIN") ? "accounts" : section;
   const nav: { id: AdminSectionId; label: string; show: boolean }[] = [
     { id: "accounts", label: "Accounts", show: true },
     { id: "worlds", label: "Worlds", show: true },
     { id: "realms", label: "Realms", show: true },
+    { id: "news", label: "News", show: rankAtLeast(me.rank, "MOD") },
+    { id: "polls", label: "Polls", show: rankAtLeast(me.rank, "MOD") },
     { id: "audit", label: "Audit log", show: rankAtLeast(me.rank, "ADMIN") },
   ];
+  const visibleSection = nav.some((item) => item.id === section && item.show) ? section : "accounts";
 
   return (
     <Card className="min-h-[calc(100vh-3rem)]">
@@ -65,6 +69,8 @@ export function AdminShell({ me: initialMe, onLogout }: { me: Me; onLogout: () =
             {visibleSection === "accounts" && <AccountsTab me={me} />}
             {visibleSection === "worlds" && <WorldsTab me={me} />}
             {visibleSection === "realms" && <RealmsTab me={me} />}
+            {visibleSection === "news" && <NewsTab me={me} />}
+            {visibleSection === "polls" && <PollsTab me={me} />}
             {visibleSection === "audit" && <AuditTab />}
           </div>
         </div>

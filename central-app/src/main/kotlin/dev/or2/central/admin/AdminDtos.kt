@@ -90,3 +90,7 @@ data class PunishRequest(
     val publicNotes: String? = null,
     val privateNotes: String? = null,
 )
+
+/** No default value: Central's JSON omits defaults, and clients expect `ok` to be present. */
+@Serializable
+data class DeletedResponse(val ok: Boolean)

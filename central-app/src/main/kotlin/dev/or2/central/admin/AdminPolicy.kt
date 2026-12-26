@@ -21,6 +21,10 @@ sealed interface AdminAction {
 
     data object KickPlayer : AdminAction
 
+    data object ViewContent : AdminAction
+
+    data object EditContent : AdminAction
+
     data class ChangeRank(val to: AdminRank) : AdminAction
 }
 
@@ -56,9 +60,9 @@ object AdminPolicy {
 
     private fun minimumRank(action: AdminAction): AdminRank =
         when (action) {
-            AdminAction.ViewAccounts, AdminAction.ViewWorlds, AdminAction.Punish -> AdminRank.MOD
+            AdminAction.ViewAccounts, AdminAction.ViewWorlds, AdminAction.Punish, AdminAction.ViewContent -> AdminRank.MOD
             AdminAction.ChangeDisplayName, AdminAction.ResetPassword, AdminAction.EditWorlds,
-            AdminAction.ViewAudit, is AdminAction.ChangeRank,
+            AdminAction.ViewAudit, AdminAction.EditContent, is AdminAction.ChangeRank,
             -> AdminRank.ADMIN
             AdminAction.ViewWorldKey, AdminAction.EditSave, AdminAction.KickPlayer -> AdminRank.OWNER
         }

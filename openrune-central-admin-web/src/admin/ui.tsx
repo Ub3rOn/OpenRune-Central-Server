@@ -35,6 +35,20 @@ export function Notice({ error, info }: { error?: string | null; info?: string |
   return null;
 }
 
+export function StatusBadge({ status }: { status: string }) {
+  const active = status === "open" || status === "published";
+  return (
+    <span
+      className={cn(
+        "inline-block rounded-md border px-1.5 py-0.5 text-xs font-medium",
+        active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted text-muted-foreground",
+      )}
+    >
+      {status}
+    </span>
+  );
+}
+
 export function CheckboxRow({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
     <label className="flex cursor-pointer items-center gap-2 text-sm">

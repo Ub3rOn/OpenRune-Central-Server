@@ -25,6 +25,14 @@ class AdminPolicyTest {
         assertIs<Denied>(AdminPolicy.check(MOD, AdminAction.EditSave))
     }
 
+    @Test fun modViewsContentButCannotEditIt() {
+        assertEquals(Allowed, AdminPolicy.check(MOD, AdminAction.ViewContent))
+        assertIs<Denied>(AdminPolicy.check(MOD, AdminAction.EditContent))
+        assertIs<Denied>(AdminPolicy.check(PLAYER, AdminAction.ViewContent))
+        assertEquals(Allowed, AdminPolicy.check(ADMIN, AdminAction.EditContent))
+        assertEquals(Allowed, AdminPolicy.check(OWNER, AdminAction.EditContent))
+    }
+
     @Test fun onlyOwnerKicks() {
         assertEquals(Allowed, AdminPolicy.check(OWNER, AdminAction.KickPlayer))
         assertIs<Denied>(AdminPolicy.check(ADMIN, AdminAction.KickPlayer))

@@ -5,6 +5,8 @@ import dev.or2.central.admin.AdminAuditRepository
 import dev.or2.central.admin.AdminAuthService
 import dev.or2.central.admin.AdminSessionService
 import dev.or2.central.admin.AuthResult
+import dev.or2.central.admin.NewsAdminService
+import dev.or2.central.admin.PollAdminService
 import dev.or2.central.admin.RealmAdminService
 import dev.or2.central.admin.SaveCatalog
 import dev.or2.central.admin.SaveEditService
@@ -35,6 +37,8 @@ class AdminRouteDeps(
     val worlds by lazy { WorldAdminService(dataSource, audit) }
     val realms by lazy { RealmAdminService(dataSource, audit) }
     val saveEdits by lazy { SaveEditService(dataSource, saveCatalog, audit) }
+    val news by lazy { NewsAdminService(dataSource, audit) }
+    val polls by lazy { PollAdminService(dataSource, audit) }
 }
 
 @Serializable
@@ -83,6 +87,8 @@ fun Route.adminRoutes(deps: AdminRouteDeps) {
         accountRoutes(deps)
         worldRoutes(deps)
         realmRoutes(deps)
+        newsRoutes(deps)
+        pollRoutes(deps)
         auditRoutes(deps)
         saveCatalogRoutes(deps)
     }
