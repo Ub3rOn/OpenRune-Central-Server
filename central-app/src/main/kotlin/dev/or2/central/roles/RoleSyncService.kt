@@ -24,7 +24,13 @@ class RoleSyncService(
             store(forumUserId, change)
                 ?: throw RegistrationFailure(404, "unknown_account", "Account not found")
         val status =
-            with(handover) { applier.apply(discordUserId, wanted, managed, previousDiscordUserId) }
+            runCatching {
+                with(handover) { applier.apply(discordUserId, wanted, managed, previousDiscordUserId) }
+            }.getOrElse {
+                log.warn("Applying Discord roles of account {} failed", handover.accountId, it)
+                DiscordApplyStatus.FAILED
+            }
+        record(handover, status)
         return RoleResult(request.rank, status.wire)
     }
 
@@ -61,9 +67,22 @@ class RoleSyncService(
     }
 
     fun reapplyAll() {
-        dataSource
-            .inTransaction { conn -> conn.queryList("roles_account_ids") { it.getLong(1) } }
-            .forEach(::reapply)
+        reapplyEach(dataSource.inTransaction { conn -> conn.queryList("roles_account_ids") { it.getLong(1) } })
+    }
+
+    fun reapplyForDiscordUser(discordUserId: Long) {
+        reapplyEach(
+            dataSource.inTransaction { conn ->
+                conn.queryList("roles_account_ids_by_discord", discordUserId.toString()) { it.getLong(1) }
+            },
+        )
+    }
+
+    private fun reapplyEach(accountIds: List<Long>) {
+        for (accountId in accountIds) {
+            runCatching { reapply(accountId) }
+                .onFailure { log.warn("Reapplying Discord roles of account {} failed", accountId, it) }
+        }
     }
 
     /** Returns null when no account belongs to [forumUserId]. */
@@ -86,19 +105,36 @@ class RoleSyncService(
             StoredRoles(it.roleIds(1), it.roleIds(2), it.getString(3)?.toLongOrNull())
         }
 
-    /** Records the current Discord user as applied, so a later unlink knows whom to clean up. */
     private fun Connection.saveRoles(
         account: Account,
         wanted: Set<Long>,
         managed: Set<Long>,
         previousDiscordUserId: Long?,
     ): Handover {
-        update("roles_upsert", account.id, textArray(wanted), textArray(managed), account.discordId?.toString())
-        return Handover(account.discordId, wanted, managed, previousDiscordUserId)
+        update("roles_upsert", account.id, textArray(wanted), textArray(managed))
+        return Handover(account.id, account.discordId, wanted, managed, previousDiscordUserId)
     }
 
-    private fun enqueue(handover: Handover) =
-        with(handover) { applier.enqueue(discordUserId, wanted, managed, previousDiscordUserId) }
+    private fun enqueue(handover: Handover) {
+        runCatching {
+            with(handover) {
+                applier.enqueue(discordUserId, wanted, managed, previousDiscordUserId) { record(handover, it) }
+            }
+        }.onFailure { log.warn("Queueing Discord roles of account {} failed", handover.accountId, it) }
+    }
+
+    /**
+     * Remembers who was given the roles, so a later unlink knows whom to clean up. After a failed
+     * attempt the old value stays.
+     */
+    private fun record(handover: Handover, status: DiscordApplyStatus) {
+        if (status !in SETTLED) return
+        runCatching {
+            dataSource.inTransaction { conn ->
+                conn.update("roles_set_applied", handover.discordUserId?.toString(), handover.accountId)
+            }
+        }.onFailure { log.warn("Recording Discord roles of account {} failed", handover.accountId, it) }
+    }
 
     private fun change(rank: String, wanted: List<String>, managed: List<String>): Change {
         val adminRank =
@@ -126,6 +162,7 @@ class RoleSyncService(
     private class StoredRoles(val wanted: Set<Long>, val managed: Set<Long>, val appliedDiscordId: Long?)
 
     private class Handover(
+        val accountId: Long,
         val discordUserId: Long?,
         val wanted: Set<Long>,
         val managed: Set<Long>,
@@ -142,6 +179,8 @@ class RoleSyncService(
 
     private companion object {
         const val MAX_BATCH = 100
+        val SETTLED =
+            setOf(DiscordApplyStatus.APPLIED, DiscordApplyStatus.NOT_LINKED, DiscordApplyStatus.NOT_IN_GUILD)
     }
 }
 

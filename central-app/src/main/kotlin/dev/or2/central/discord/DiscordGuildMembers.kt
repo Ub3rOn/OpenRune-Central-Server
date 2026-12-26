@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory
 
 class DiscordGuildMembers(
     private val guildId: Long,
+    private val onJoin: (Long) -> Unit,
 ) : ListenerAdapter() {
     private val log = LoggerFactory.getLogger(DiscordGuildMembers::class.java)
     private val aliases = ConcurrentHashMap<String, Long>()
@@ -85,6 +86,8 @@ class DiscordGuildMembers(
             return
         }
         register(event.member)
+        runCatching { onJoin(event.member.idLong) }
+            .onFailure { log.warn("Discord role reapply for joined user {} failed", event.member.idLong, it) }
     }
 
     override fun onGuildMemberRemove(event: GuildMemberRemoveEvent) {

@@ -19,6 +19,8 @@ class DiscordBotService(
     private val interactionListener: DiscordInteractionListener,
     private val guildMembers: DiscordGuildMembers,
     private val linkMessenger: DiscordLinkMessenger,
+    private val roleSync: DiscordRoleSync,
+    private val onReady: () -> Unit,
 ) {
     private val log = LoggerFactory.getLogger(DiscordBotService::class.java)
     private var jda: JDA? = null
@@ -64,7 +66,9 @@ class DiscordBotService(
         guildMembers.seedCachedMembers(bot)
         guildMembers.preloadAllMembersAsync(bot)
         linkMessenger.bind(bot)
+        roleSync.bind(bot)
         jda = bot
+        runCatching(onReady).onFailure { log.warn("Discord role reapply failed", it) }
         updatePresence(bot)
         statusExecutor.scheduleAtFixedRate(
             { runCatching { updatePresence(bot) } },

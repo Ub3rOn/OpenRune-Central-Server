@@ -2,6 +2,7 @@ package dev.or2.central.discord
 
 import dev.or2.central.config.DiscordRuntimeConfig
 import dev.or2.central.db.repositories.SessionRepository
+import dev.or2.central.roles.RoleSyncService
 import javax.sql.DataSource
 
 object DiscordRuntime {
@@ -9,8 +10,12 @@ object DiscordRuntime {
         dataSource: DataSource,
         config: DiscordRuntimeConfig,
         sessionRepository: SessionRepository,
+        // Resolved on use: the service needs [Components.roleSync] to be built first.
+        roleSyncService: () -> RoleSyncService,
     ): Components {
-        val guildMembers = DiscordGuildMembers(config.guildId)
+        val roleSync = DiscordRoleSync(config.guildId)
+        val guildMembers =
+            DiscordGuildMembers(config.guildId) { roleSyncService().reapplyForDiscordUser(it) }
         val linkMessenger = DiscordLinkMessenger(config.buttonPrefix)
         val linkService = DiscordLinkService(dataSource, guildMembers, config)
         val interactionListener =
@@ -26,11 +31,14 @@ object DiscordRuntime {
                 interactionListener = interactionListener,
                 guildMembers = guildMembers,
                 linkMessenger = linkMessenger,
+                roleSync = roleSync,
+                onReady = { roleSyncService().reapplyAll() },
             )
         return Components(
             linkService = linkService,
             linkMessenger = linkMessenger,
             botService = botService,
+            roleSync = roleSync,
         )
     }
 
@@ -38,5 +46,6 @@ object DiscordRuntime {
         val linkService: DiscordLinkService,
         val linkMessenger: DiscordLinkMessenger,
         val botService: DiscordBotService,
+        val roleSync: DiscordRoleSync,
     )
 }

@@ -15,6 +15,7 @@ import dev.or2.central.analytics.OnlineSampler
 import dev.or2.central.auth.PasswordAuthConfig
 import dev.or2.central.auth.PasswordHasher
 import dev.or2.central.config.CentralConfig
+import dev.or2.central.config.DiscordRuntimeConfig
 import dev.or2.central.config.toPasswordAuthConfig
 import dev.or2.central.config.resolveDiscordRuntimeConfig
 import dev.or2.central.discord.DiscordRuntime
@@ -38,6 +39,9 @@ import dev.or2.central.highscores.HighscoreService
 import dev.or2.central.highscores.http.highscoreRoutes
 import dev.or2.central.registration.RegistrationService
 import dev.or2.central.registration.http.registrationRoutes
+import dev.or2.central.roles.DiscordRoleApplier
+import dev.or2.central.roles.NoDiscordRoles
+import dev.or2.central.roles.RoleSyncService
 import dev.or2.central.notify.NotifyBroadcaster
 import dev.or2.central.notify.PgNotifyDiscovery
 import dev.or2.central.notify.PgNotifyRegistrar
@@ -310,12 +314,18 @@ object CentralApplication {
             single { LogoutHandler(get(), get(), get()) }
             single { SocialHandler(get()) }
             single {
+                val koin = getKoin()
                 DiscordRuntime.create(
                     dataSource = get(),
                     config = get(),
                     sessionRepository = get(),
+                    roleSyncService = { koin.get<RoleSyncService>() },
                 )
             }
+            single<DiscordRoleApplier> {
+                if (get<DiscordRuntimeConfig>().enabled) get<DiscordRuntime.Components>().roleSync else NoDiscordRoles
+            }
+            single { RoleSyncService(get(), get()) }
             single {
                 DiscordLinkHandler(
                     linkService = get<DiscordRuntime.Components>().linkService,
@@ -345,7 +355,7 @@ object CentralApplication {
             single { WorldBroadcastNotifyHandler(get()) }
             single { WorldListInvalidateHandler(get()) }
             single { CharacterDisplayNameNotifyHandler(get(), get()) }
-            single { AccountDiscordIdNotifyHandler(get()) }
+            single { AccountDiscordIdNotifyHandler(get(), get()) }
             single {
                 val koin = getKoin()
                 PgNotifyService(

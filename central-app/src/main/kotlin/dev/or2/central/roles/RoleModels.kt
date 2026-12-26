@@ -36,7 +36,14 @@ interface DiscordRoleApplier {
     /** Applies now and returns the outcome; [discordUserId] null means not linked. */
     fun apply(discordUserId: Long?, wanted: Set<Long>, managed: Set<Long>, previousDiscordUserId: Long?): DiscordApplyStatus
 
-    fun enqueue(discordUserId: Long?, wanted: Set<Long>, managed: Set<Long>, previousDiscordUserId: Long?)
+    /** Applies later and reports the outcome to [onDone]. Neither function throws. */
+    fun enqueue(
+        discordUserId: Long?,
+        wanted: Set<Long>,
+        managed: Set<Long>,
+        previousDiscordUserId: Long?,
+        onDone: (DiscordApplyStatus) -> Unit,
+    )
 
     fun roles(): DiscordRoleList
 }
@@ -45,7 +52,13 @@ object NoDiscordRoles : DiscordRoleApplier {
     override fun apply(discordUserId: Long?, wanted: Set<Long>, managed: Set<Long>, previousDiscordUserId: Long?) =
         DiscordApplyStatus.BOT_OFFLINE
 
-    override fun enqueue(discordUserId: Long?, wanted: Set<Long>, managed: Set<Long>, previousDiscordUserId: Long?) = Unit
+    override fun enqueue(
+        discordUserId: Long?,
+        wanted: Set<Long>,
+        managed: Set<Long>,
+        previousDiscordUserId: Long?,
+        onDone: (DiscordApplyStatus) -> Unit,
+    ) = onDone(DiscordApplyStatus.BOT_OFFLINE)
 
     override fun roles() = DiscordRoleList(available = false, roles = emptyList())
 }
