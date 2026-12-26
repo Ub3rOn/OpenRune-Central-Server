@@ -15,7 +15,11 @@ object DiscordRuntime {
     ): Components {
         val roleSync = DiscordRoleSync(config.guildId)
         val guildMembers =
-            DiscordGuildMembers(config.guildId) { roleSyncService().reapplyForDiscordUser(it) }
+            DiscordGuildMembers(
+                config.guildId,
+                onJoin = { roleSyncService().reapplyForDiscordUser(it) },
+                onNicknameChanged = { roleSyncService().reapplyForDiscordUser(it) },
+            )
         val linkMessenger = DiscordLinkMessenger(config.buttonPrefix)
         val linkService = DiscordLinkService(dataSource, guildMembers, config)
         val interactionListener =

@@ -360,7 +360,7 @@ object CentralApplication {
             single { WorldRebootNotifyHandler(get()) }
             single { WorldBroadcastNotifyHandler(get()) }
             single { WorldListInvalidateHandler(get()) }
-            single { CharacterDisplayNameNotifyHandler(get(), get()) }
+            single { CharacterDisplayNameNotifyHandler(get(), get(), get()) }
             single { AccountDiscordIdNotifyHandler(get(), get()) }
             single {
                 val koin = getKoin()

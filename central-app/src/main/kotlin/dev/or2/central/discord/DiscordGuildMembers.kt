@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory
 class DiscordGuildMembers(
     private val guildId: Long,
     private val onJoin: (Long) -> Unit,
+    private val onNicknameChanged: (Long) -> Unit,
 ) : ListenerAdapter() {
     private val log = LoggerFactory.getLogger(DiscordGuildMembers::class.java)
     private val aliases = ConcurrentHashMap<String, Long>()
@@ -102,6 +103,8 @@ class DiscordGuildMembers(
             return
         }
         register(event.member)
+        runCatching { onNicknameChanged(event.member.idLong) }
+            .onFailure { log.warn("Discord nickname reapply for user {} failed", event.member.idLong, it) }
     }
 
     override fun onUserUpdateName(event: UserUpdateNameEvent) {

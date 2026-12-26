@@ -7,6 +7,7 @@ import dev.or2.central.notify.NotifyJson.parseObject
 import dev.or2.central.notify.NotifyJson.string
 import dev.or2.central.notify.PgNotifyChannel
 import dev.or2.central.notify.PgNotifyHandler
+import dev.or2.central.roles.RoleSyncService
 import dev.or2.central.social.SocialService
 import dev.or2.central.worldlink.protocol.packets.outgoing.impl.ServerDisplayNameSyncPacket
 import org.slf4j.LoggerFactory
@@ -15,6 +16,7 @@ import org.slf4j.LoggerFactory
 class CharacterDisplayNameNotifyHandler(
     private val broadcaster: NotifyBroadcaster,
     private val socialService: SocialService,
+    private val roleSync: RoleSyncService,
 ) : PgNotifyHandler {
     private val log = LoggerFactory.getLogger(CharacterDisplayNameNotifyHandler::class.java)
 
@@ -40,5 +42,7 @@ class CharacterDisplayNameNotifyHandler(
         }.onFailure {
             log.warn("Display name push failed for account {}", accountId, it)
         }
+        runCatching { roleSync.reapply(accountId) }
+            .onFailure { log.warn("Discord nickname reapply failed for account {}", accountId, it) }
     }
 }

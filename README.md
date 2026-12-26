@@ -216,7 +216,9 @@ The forum decides the rank and Discord roles of its accounts. Three more signed 
 
 `OWNER` and `DEV` are never added or removed, and roles outside `managedDiscordRoles` stay. A role dropped from the mapping is taken away once. A lower rank kicks an online player.
 
-In Discord the bot needs the "Manage Roles" permission, and its own role must be above every role it gives.
+In Discord the bot needs the "Manage Roles" and "Manage Nicknames" permissions, and its own role must be above every role it gives.
+
+The bot keeps the server nickname of each linked member equal to their game name; it cannot rename the server owner or members above its own role.
 
 ## Highscores (`/api/highscores`)
 
