@@ -161,6 +161,63 @@ class CentralConfigLoadTest {
     }
 
     @Test
+    fun `registration env vars apply when the yaml has no secret`() {
+        val file = writeConfig("openrune:\n  serverName: openrune\n")
+        val env =
+            mapOf(
+                "OPENRUNE_REGISTRATION_SECRET" to "env-secret",
+                "OPENRUNE_REGISTRATION_FORUM_URL" to "http://forum.local.test",
+                "OPENRUNE_REGISTRATION_ALLOW_HTTP" to "true",
+            )
+
+        val config = CentralConfig.load(file, required = true, env = env)
+
+        assertEquals("env-secret", config.registration.secret)
+        assertEquals("http://forum.local.test", config.registration.forumUrl)
+        assertTrue(config.registration.allowHttp)
+        assertTrue("env-secret" !in config.toString())
+    }
+
+    @Test
+    fun `env vars win over the yaml`() {
+        val file =
+            writeConfig(
+                """
+                openrune:
+                  serverName: from-file
+                  registration:
+                    secret: 'file-secret'
+                    forumUrl: 'https://file.example.test'
+                    allowedIps: ['203.0.113.5']
+                  database:
+                    host: file-host
+                    port: 5432
+                """.trimIndent(),
+            )
+        val env =
+            mapOf(
+                "OPENRUNE_REGISTRATION_SECRET" to "env-secret",
+                "OPENRUNE_SERVER_NAME" to "from-env",
+                "OPENRUNE_DB_PORT" to "5433",
+                "OPENRUNE_SOCIAL_PM_TRACE_LOGS" to "true",
+                "OPENRUNE_ADMIN_SAVE_CATALOG" to "/data/catalog.json",
+                "OPENRUNE_HIGHSCORES_DEFAULT_REALM" to "",
+            )
+
+        val config = CentralConfig.load(file, required = true, env = env)
+
+        assertEquals("env-secret", config.registration.secret)
+        assertEquals("https://file.example.test", config.registration.forumUrl)
+        assertEquals(listOf("203.0.113.5"), config.registration.allowedIps)
+        assertEquals("from-env", config.serverName)
+        assertEquals("file-host", config.database.host)
+        assertEquals(5433, config.database.port)
+        assertTrue(config.diagnostics.socialPmTraceLogs)
+        assertEquals("/data/catalog.json", config.admin.saveCatalogPath)
+        assertEquals(255, config.highscores.defaultRealm)
+    }
+
+    @Test
     fun `missing required file is an error`() {
         val missing = createTempDirectory("central-config-test").resolve("absent.yaml")
 

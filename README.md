@@ -21,17 +21,17 @@ Central uses **two layers** merged into one effective config:
 
 | Layer | Source | Role |
 | --- | --- | --- |
-| 1 (base) | Environment variables | Panel, Docker, shell — typical place for secrets |
-| 2 (override) | `central-config.yaml` | Overrides any key that is set in the file |
+| 1 (base) | `central-config.yaml` | Values set in the file |
+| 2 (override) | Environment variables | Panel, Docker, shell — typical place for secrets; a set variable wins over the file |
 
-When YAML changes a value that was already set in the environment, startup prints `[Config]` lines to the console.
+Blank or empty variables are ignored, so the file value or default applies.
 
 **Config file lookup:**
 
 1. `OPENRUNE_CONFIG` — path to your YAML file. If set, the file **must** exist; startup fails otherwise.
 2. Otherwise `./central-config.yaml`, relative to the process working directory.
 
-If no file exists at the default path, only environment variables (and built-in defaults for optional settings) apply. Note that this makes `database.host` blank, which starts an **embedded** PostgreSQL rather than connecting to your database — so if Central comes up with an empty database, check that your config file is actually being found.
+If no file exists at the default path, only environment variables (and built-in defaults for optional settings) apply. Note that if `OPENRUNE_DB_HOST` is not set either, `database.host` is blank, which starts an **embedded** PostgreSQL rather than connecting to your database — so if Central comes up with an empty database, check that your config file is actually being found.
 
 Every key is defined in [`CentralConfig.kt`](central-app/src/main/kotlin/dev/or2/central/config/CentralConfig.kt) (YAML path + `@ConfigAlias` env var name). Copy [`central-config.example.yaml`](central-config.example.yaml) as a starting point.
 
@@ -153,7 +153,7 @@ Point game worlds at this Central host for world-link auth. Central does not sta
 | `openrune.http.trustProxy` | `OPENRUNE_HTTP_TRUST_PROXY` | Trust `X-Forwarded-*` from proxy/tunnel |
 | `openrune.javConfig.revision` | `OPENRUNE_JAV_CONFIG_REVISION` | Remote jav revision |
 | `openrune.javConfig.remoteUrlTemplate` | `OPENRUNE_JAV_CONFIG_URL_TEMPLATE` | Download URL (`%d` = revision) |
-| `openrune.javConfig.configProps` | `OPENRUNE_JAV_CONFIG_PROPS` | Jav config overrides (YAML map) |
+| `openrune.javConfig.configProps` | — | Jav config overrides (YAML map); `OPENRUNE_JAV_CONFIG_PROPS` is read only by the Pterodactyl config script |
 | `openrune.javConfig.refreshMinutes` | `OPENRUNE_JAV_CONFIG_REFRESH_MINUTES` | Jav cache refresh |
 | `openrune.javConfig.httpTimeoutSeconds` | `OPENRUNE_JAV_CONFIG_HTTP_TIMEOUT_SEC` | Jav fetch timeout |
 | `openrune.badWords.remoteUrl` | `OPENRUNE_BAD_WORDS_URL` | Remote bad-word list URL |
@@ -194,8 +194,8 @@ openrune:
     trustProxy: true        # required behind the tunnel, else every request counts as http
   registration:
     secret: ''              # 32 random bytes, the same text as in the forum; env OPENRUNE_REGISTRATION_SECRET
-    forumUrl: https://forum.example.com   # shown in game to unknown names
-    allowHttp: false        # true only for local testing
+    forumUrl: https://forum.example.com   # shown in game to unknown names; env OPENRUNE_REGISTRATION_FORUM_URL
+    allowHttp: false        # true only for local testing; env OPENRUNE_REGISTRATION_ALLOW_HTTP
     allowedIps: []          # empty = any address
     rateLimits:
       requestsPerMinute: 120
@@ -204,7 +204,7 @@ openrune:
       blockMinutes: 15
 ```
 
-An empty `secret` turns the API off (404). Unknown names are only refused at login for realms with "require registration" on; accounts with a pending registration are refused everywhere. Pending accounts that never got a forum user are removed after 24 hours.
+An empty `secret` turns the API off (404). The secret does not have to be in the file: set `OPENRUNE_REGISTRATION_SECRET` instead (a set variable wins over the file). Unknown names are only refused at login for realms with "require registration" on; accounts with a pending registration are refused everywhere. Pending accounts that never got a forum user are removed after 24 hours.
 
 ## Highscores (`/api/highscores`)
 
@@ -293,7 +293,6 @@ Trust-auth example (no separate user/password):
 ```bash
 docker run --rm -p 8080:8080 \
   -e OPENRUNE_JDBC_URL=jdbc:postgresql://host.docker.internal:5432/openrune_central \
-  -e OPENRUNE_DB_REQUIRE_CREDENTIALS=false \
   openrune-central
 ```
 

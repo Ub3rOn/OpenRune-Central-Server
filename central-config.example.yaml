@@ -1,6 +1,7 @@
 # Copy to central-config.yaml (or set OPENRUNE_CONFIG to its path).
 #
 # Environment variables use OPENRUNE_* aliases (see CentralConfig.kt).
+# A set (non-blank) variable wins over the value in this file.
 
 openrune:
   serverName: OpenRune
@@ -58,8 +59,9 @@ openrune:
 
   # Accounts made through the forum. An empty secret turns /api/registration off.
   # registration:
-  #   secret: ''          # or env OPENRUNE_REGISTRATION_SECRET
-  #   forumUrl: https://forum.example.com
+  #   secret: ''          # or env OPENRUNE_REGISTRATION_SECRET, so it stays out of this file
+  #   forumUrl: https://forum.example.com   # or env OPENRUNE_REGISTRATION_FORUM_URL
+  #   allowHttp: false    # true only for local testing; or env OPENRUNE_REGISTRATION_ALLOW_HTTP
 
   # highscores:
   #   defaultRealm: 255

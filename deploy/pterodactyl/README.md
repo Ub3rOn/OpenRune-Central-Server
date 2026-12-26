@@ -6,7 +6,7 @@ Import `egg-openrune-central.json` into your panel nest.
 
 ## Configuration from the panel
 
-On each start the **config** module writes `central-config.yaml` from Startup variables (`OPENRUNE_WRITE_CONFIG=1` by default). Set **`OPENRUNE_WRITE_CONFIG=0`** to use your own `central-config.yaml` (same as running without the egg). Env vars are the base layer; YAML overrides when set.
+On each start the **config** module writes `central-config.yaml` from Startup variables (`OPENRUNE_WRITE_CONFIG=1` by default). Set **`OPENRUNE_WRITE_CONFIG=0`** to use your own `central-config.yaml` (same as running without the egg). A set (non-blank) `OPENRUNE_*` variable wins over the YAML, also with `OPENRUNE_WRITE_CONFIG=0`; leave a variable empty to use the file's value.
 
 **Database** must be reachable: set `OPENRUNE_JDBC_URL` or `OPENRUNE_DB_HOST` + `OPENRUNE_DB_NAME`. Password is optional when host is `127.0.0.1` (local trust/peer). Remote hosts still need user + password.
 

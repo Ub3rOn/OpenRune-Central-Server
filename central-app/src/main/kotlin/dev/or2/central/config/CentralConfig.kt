@@ -2,10 +2,13 @@ package dev.or2.central.config
 
 import com.sksamuel.hoplite.ConfigAlias
 import com.sksamuel.hoplite.ConfigLoaderBuilder
-import com.sksamuel.hoplite.addEnvironmentSource
 import com.sksamuel.hoplite.addPathSource
+import com.sksamuel.hoplite.sources.MapPropertySource
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.reflect.KClass
+import kotlin.reflect.full.findAnnotation
+import kotlin.reflect.full.primaryConstructor
 
 data class CentralConfig(
     @ConfigAlias("OPENRUNE_SERVER_NAME")
@@ -49,9 +52,15 @@ data class CentralConfig(
             )
         }
 
-        /** Loads [configPath] layered over the environment; the file wins on conflicts. */
-        fun load(configPath: Path, required: Boolean): CentralConfig {
-            val builder = ConfigLoaderBuilder.default()
+        /**
+         * Loads [configPath] with the `@ConfigAlias` environment variables in [env] on top: a set
+         * variable wins over the file.
+         */
+        fun load(configPath: Path, required: Boolean, env: Map<String, String> = System.getenv()): CentralConfig {
+            val builder = ConfigLoaderBuilder.default().allowEmptyTree()
+
+            val overrides = aliasOverrides(CentralConfigRoot::class, env)
+            if (overrides.isNotEmpty()) builder.addPropertySource(MapPropertySource(overrides))
 
             if (Files.isRegularFile(configPath)) {
                 builder.addPathSource(configPath)
@@ -59,10 +68,27 @@ data class CentralConfig(
                 error("Config file not found or not readable: ${configPath.toAbsolutePath()}")
             }
 
-            builder.addEnvironmentSource(useUnderscoresAsSeparator = false)
-
             return builder.build().loadConfigOrThrow<CentralConfigRoot>().openrune
         }
+
+        /**
+         * Hoplite only matches a `@ConfigAlias` against keys beside the field, so a flat variable such
+         * as `OPENRUNE_REGISTRATION_SECRET` never reaches `openrune.registration.secret`. This maps
+         * every alias that is set (and not blank) to its full path instead.
+         */
+        private fun aliasOverrides(type: KClass<*>, env: Map<String, String>): Map<String, Any> =
+            buildMap {
+                for (param in type.primaryConstructor?.parameters.orEmpty()) {
+                    val name = param.name ?: continue
+                    val value = param.findAnnotation<ConfigAlias>()?.let { env[it.name] }?.takeIf { it.isNotBlank() }
+                    if (value != null) {
+                        put(name, value)
+                        continue
+                    }
+                    val nested = param.type.classifier as? KClass<*> ?: continue
+                    if (nested.isData) aliasOverrides(nested, env).takeIf { it.isNotEmpty() }?.let { put(name, it) }
+                }
+            }
     }
 }
 
