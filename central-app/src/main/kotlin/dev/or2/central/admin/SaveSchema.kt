@@ -17,5 +17,12 @@ class SaveSchema private constructor(val name: String) {
             require(NAME.matches(name)) { "Invalid save schema: $name" }
             return SaveSchema(name)
         }
+
+        /**
+         * Whether [schema] holds saves of the realm with [savePrefix]. World-type keys start with a
+         * letter and numbered prefixes continue with a digit, so `realm2` never claims `realm2_2_main`.
+         */
+        fun ownedBy(savePrefix: String, schema: String): Boolean =
+            schema.startsWith("${savePrefix}_") && schema.getOrNull(savePrefix.length + 1)?.let { it in 'a'..'z' } == true
     }
 }

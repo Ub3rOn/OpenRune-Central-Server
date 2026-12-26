@@ -121,7 +121,12 @@ object FlywayMigrator {
      * modes a world serves and Central must still see them all.
      */
     private fun rebuildCrossWorldTypeViews(dataSource: DataSource) {
-        val schemas = worldTypeSchemas(dataSource)
+        dataSource.connection.use { rebuildCrossWorldTypeViews(it) }
+    }
+
+    /** Rebuilds the cross-mode views on [conn], inside the caller's transaction if one is open. */
+    fun rebuildCrossWorldTypeViews(conn: Connection) {
+        val schemas = worldTypeSchemas(conn)
         if (schemas.isEmpty()) {
             log.warn("No world-type schemas found; skipped the cross-mode save views.")
             return
@@ -143,19 +148,20 @@ object FlywayMigrator {
                 FROM "$schema".stats s
                 """.trimIndent()
             }
-        dataSource.connection.use { conn ->
-            conn.createStatement().use { stmt ->
-                stmt.execute("DROP VIEW IF EXISTS public.progress_all")
-                stmt.execute("DROP VIEW IF EXISTS public.stats_all")
-                stmt.execute("CREATE VIEW public.progress_all AS\n$progress")
-                stmt.execute("CREATE VIEW public.stats_all AS\n$stats")
-            }
+        conn.createStatement().use { stmt ->
+            stmt.execute("DROP VIEW IF EXISTS public.progress_all")
+            stmt.execute("DROP VIEW IF EXISTS public.stats_all")
+            stmt.execute("CREATE VIEW public.progress_all AS\n$progress")
+            stmt.execute("CREATE VIEW public.stats_all AS\n$stats")
         }
     }
 
     /** The world types this database holds saves for, identified by their `character_progress` table. */
     fun worldTypeSchemas(dataSource: DataSource): List<String> =
-        dataSource.connection.use { conn ->
+        dataSource.connection.use { worldTypeSchemas(it) }
+
+    fun worldTypeSchemas(conn: Connection): List<String> =
+        run {
             conn.createStatement().use { stmt ->
                 stmt
                     .executeQuery(

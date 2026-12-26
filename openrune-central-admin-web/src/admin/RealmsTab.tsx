@@ -156,7 +156,7 @@ export function RealmsTab({ me }: { me: Me }) {
                   variant="destructive"
                   disabled={busy}
                   onClick={async () => {
-                    if (window.confirm(`Delete realm ${editing.originalId}?`) && (await run(() => adminApi.deleteRealm(editing.originalId!), `Realm ${editing.originalId} deleted.`))) {
+                    if (window.confirm(deleteQuestion(editing.originalId!, realms.find((r) => r.realmId === editing.originalId)?.savePrefix)) && (await run(() => adminApi.deleteRealm(editing.originalId!), `Realm ${editing.originalId} deleted.`))) {
                       setEditing(null);
                     }
                   }}
@@ -173,4 +173,10 @@ export function RealmsTab({ me }: { me: Me }) {
       )}
     </div>
   );
+}
+
+function deleteQuestion(realmId: number, savePrefix: string | null | undefined): string {
+  return savePrefix
+    ? `Delete realm ${realmId}? Every character save of this realm (schemas ${savePrefix}_*) is deleted too. This cannot be undone.`
+    : `Delete realm ${realmId}?`;
 }

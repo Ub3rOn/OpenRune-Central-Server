@@ -1,5 +1,6 @@
 package dev.or2.central.admin
 
+import dev.or2.central.db.FlywayMigrator
 import java.sql.Connection
 import java.sql.ResultSet
 import javax.sql.DataSource
@@ -78,10 +79,21 @@ class RealmAdminService(private val dataSource: DataSource, private val audit: A
             if (!exists(conn, realmId)) fail(404, "Realm not found")
             val worlds = conn.queryOne("realm_world_count", realmId) { it.getLong(1) } ?: 0L
             if (worlds > 0) fail(409, "$worlds world(s) still use this realm")
+            val savePrefix = conn.queryOne("realm_save_prefix_get", realmId) { it.getString("save_prefix") }
             conn.update("realm_delete", realmId)
+            if (savePrefix != null) dropSaves(conn, savePrefix)
             log(conn, actor, "realm.delete", realmId, null)
             OkResult()
         }
+
+    private fun dropSaves(conn: Connection, savePrefix: String) {
+        val schemas = FlywayMigrator.worldTypeSchemas(conn).filter { SaveSchema.ownedBy(savePrefix, it) }
+        if (schemas.isEmpty()) return
+        conn.createStatement().use { stmt ->
+            for (schema in schemas) stmt.execute("DROP SCHEMA \"${SaveSchema.of(null, schema).name}\" CASCADE")
+        }
+        FlywayMigrator.rebuildCrossWorldTypeViews(conn)
+    }
 
     private fun <T> edit(actor: AdminPrincipal, block: (Connection) -> T): AdminResult<T> {
         AdminPolicy.check(actor.rank, AdminAction.EditWorlds).failOn()?.let { return it }

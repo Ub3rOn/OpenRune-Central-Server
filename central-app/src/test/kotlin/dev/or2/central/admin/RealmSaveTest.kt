@@ -41,7 +41,10 @@ class RealmSaveTest {
     @AfterTest
     fun dropRealmSchemas() {
         AdminTestDb.dataSource.connection.use { conn ->
-            conn.createStatement().use { it.execute("DROP SCHEMA IF EXISTS realm2_main CASCADE") }
+            conn.createStatement().use {
+                it.execute("DROP SCHEMA IF EXISTS realm2_main CASCADE")
+                it.execute("DROP SCHEMA IF EXISTS realm2_2_main CASCADE")
+            }
         }
         FlywayMigrator.migrateWorldTypes(AdminTestDb.dataSource, emptyList())
     }
@@ -89,11 +92,38 @@ class RealmSaveTest {
     }
 
     @Test
-    fun newRealmNeverReusesExistingSaves() {
+    fun newRealmNeverReusesLeftoverSaves() {
         createSpeedSchema()
-        assertIs<AdminResult.Ok<OkResult>>(realms.delete(owner, 2))
+        AdminTestDb.scalarLong("UPDATE realms SET save_prefix = NULL WHERE realm_id = 2 RETURNING 1")
+        AdminTestDb.scalarLong("DELETE FROM realms WHERE realm_id = 2 RETURNING 1")
         assertIs<AdminResult.Ok<OkResult>>(realms.create(owner, input(2, "Speed again")))
         assertEquals("realm2_2", prefixOf(2))
+    }
+
+    @Test
+    fun deletingARealmDropsOnlyItsSaves() {
+        createSpeedSchema()
+        insertSave("main", 1)
+        insertSave("realm2_main", 2)
+        assertIs<AdminResult.Ok<OkResult>>(realms.create(owner, input(3, "Other")))
+        AdminTestDb.scalarLong("UPDATE realms SET save_prefix = 'realm2_2' WHERE realm_id = 3 RETURNING 1")
+        FlywayMigrator.migrateWorldTypes(AdminTestDb.dataSource, listOf("realm2_main", "realm2_2_main"))
+        insertSave("realm2_2_main", 3)
+
+        assertIs<AdminResult.Ok<OkResult>>(realms.delete(owner, 2))
+
+        assertEquals(listOf("main", "realm2_2_main"), FlywayMigrator.worldTypeSchemas(AdminTestDb.dataSource))
+        assertEquals(2, count("progress_all"))
+        assertIs<AdminResult.Ok<OkResult>>(realms.delete(owner, 255))
+        assertEquals(1, count("main.character_progress"))
+    }
+
+    @Test
+    fun ownershipIgnoresNumberedPrefixes() {
+        assertEquals(true, SaveSchema.ownedBy("realm2", "realm2_main"))
+        assertEquals(false, SaveSchema.ownedBy("realm2", "realm2_2_main"))
+        assertEquals(true, SaveSchema.ownedBy("realm2_2", "realm2_2_main"))
+        assertEquals(false, SaveSchema.ownedBy("realm2", "realm23_main"))
     }
 
     @Test
