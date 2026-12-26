@@ -369,6 +369,57 @@ class RoleSyncServiceTest {
     }
 
     @Test
+    fun `a role dropped from the mapping is removed even when a second save lands first`() {
+        val other = linkedAccount("333", forumUserId = 8)
+        val id = linkedAccount("111", wanted = "2")
+        applier.block()
+        service.reapply(other)
+        applier.awaitBlocked()
+
+        val batch = RoleBatchRequest(listOf("1"), listOf(RoleBatchAccount(FORUM_ID, "MOD", listOf("1"))))
+        service.batch(batch)
+        service.batch(batch)
+        assertEquals("{2}", stored("strip_roles", id))
+        applier.release()
+        service.awaitIdle()
+
+        assertEquals(setOf(1L), applier.held[111])
+        assertEquals("{}", stored("strip_roles", id))
+    }
+
+    @Test
+    fun `dropped roles are kept until Discord could be updated`() {
+        val id = linkedAccount("111", wanted = "2")
+
+        for (failure in listOf(DiscordApplyStatus.BOT_OFFLINE, DiscordApplyStatus.FAILED)) {
+            applier.failing[111] = failure
+            service.set(FORUM_ID, request("MOD", wanted = emptyList(), managed = listOf("1")))
+            service.awaitIdle()
+            assertEquals("{2}", stored("strip_roles", id), failure.name)
+        }
+
+        applier.failing[111] = DiscordApplyStatus.NOT_IN_GUILD
+        service.reapply(id)
+        service.awaitIdle()
+        assertEquals("{}", stored("strip_roles", id))
+    }
+
+    @Test
+    fun `a role dropped while a job runs stays to be stripped`() {
+        val id = linkedAccount("111", wanted = "2")
+        applier.block()
+        service.reapply(id)
+        applier.awaitBlocked()
+
+        service.batch(RoleBatchRequest(listOf("1"), listOf(RoleBatchAccount(FORUM_ID, "MOD", emptyList()))))
+        applier.release()
+        service.awaitIdle()
+
+        assertEquals(emptySet(), applier.held[111])
+        assertEquals("{}", stored("strip_roles", id))
+    }
+
+    @Test
     fun `reapplyAll continues past a failing account`() {
         val broken = linkedAccount("111")
         linkedAccount("222", forumUserId = 8, wanted = "2")

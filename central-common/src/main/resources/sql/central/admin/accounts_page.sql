@@ -1,4 +1,4 @@
-SELECT a.id, a.account_name AS username, a.rights, a.created_at,
+SELECT a.id, a.account_name AS username, a.rights, a.created_at, a.forum_user_id,
        (SELECT MAX(p.last_login) FROM account_characters c JOIN progress_all p ON p.character_id = c.id WHERE c.account_id = a.id) AS last_login,
        EXISTS (
            SELECT 1 FROM account_characters c

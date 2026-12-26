@@ -159,7 +159,7 @@ class RoleSyncService(
         val outcomes = mutableMapOf<Long, DiscordApplyStatus>()
         for ((user, rows) in losingFirst) {
             val wanted = rows.filter { it.discordId == user }.flatMap { it.wanted }.toSet()
-            val status = applier.applyToUser(user, wanted, rows.flatMap { it.managed }.toSet())
+            val status = applier.applyToUser(user, wanted, rows.flatMap { it.managed + it.strip }.toSet())
             if (status != DiscordApplyStatus.APPLIED && status != DiscordApplyStatus.NOT_IN_GUILD) return status
             outcomes[user] = status
         }
@@ -181,6 +181,8 @@ class RoleSyncService(
                         managed = it.roleIds(3),
                         discordId = it.getString(4)?.toLongOrNull(),
                         appliedDiscordId = it.getString(5)?.toLongOrNull(),
+                        strip = it.roleIds(6),
+                        updatedAt = it.getString(7),
                     )
                 }
             users[user] = rows
@@ -196,6 +198,8 @@ class RoleSyncService(
                     // The lock makes a link change either visible here or see the value written here.
                     val account = conn.queryOne("account_for_update", row.accountId) { it.account() }
                     conn.update("roles_set_applied", row.discordId?.toString(), row.accountId)
+                    // A save made while this job ran keeps its dropped roles for the job it queued.
+                    conn.update("roles_clear_strip", row.accountId, row.updatedAt)
                     row.discordId?.takeIf { account != null && account.discordId != it }
                 }
             }
@@ -240,6 +244,8 @@ class RoleSyncService(
         val managed: Set<Long>,
         val discordId: Long?,
         val appliedDiscordId: Long?,
+        val strip: Set<Long>,
+        val updatedAt: String,
     )
 
     private fun ResultSet.account() = Account(getLong(1), getString(2).orEmpty(), getString(3)?.toLongOrNull())

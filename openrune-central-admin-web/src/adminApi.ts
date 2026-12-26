@@ -66,6 +66,7 @@ export type AccountSummary = {
   createdAt: string | null;
   lastLogin: string | null;
   online: boolean;
+  forumManaged: boolean;
 };
 export type CharacterInfo = {
   id: number;

@@ -120,7 +120,13 @@ object CentralApplication {
         application.routing {
             centralHttpRoutes(worldListCache, javConfigCache)
             adminRoutes(koin.get<AdminRouteDeps>())
-            registrationRoutes(koin.get<RegistrationService>(), config.registration, config.http.trustProxy)
+            registrationRoutes(
+                koin.get<RegistrationService>(),
+                koin.get<RoleSyncService>(),
+                koin.get<DiscordRoleApplier>(),
+                config.registration,
+                config.http.trustProxy,
+            )
             if (config.highscores.enabled) {
                 highscoreRoutes(koin.get<HighscoreService>(), config.http.trustProxy)
             }

@@ -44,6 +44,7 @@ data class AccountSummary(
     val createdAt: String?,
     val lastLogin: String?,
     val online: Boolean,
+    val forumManaged: Boolean,
 )
 
 @Serializable

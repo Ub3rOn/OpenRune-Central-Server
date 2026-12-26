@@ -46,9 +46,10 @@ class RegistrationGuard(
         if ((blockedUntil[ip] ?: 0L) > clock()) {
             return reject(429, "rate_limited", "Too many failed requests")
         }
-        val body = call.receiveChannel().readRemaining(MAX_BODY + 1L).readByteArray()
-        if (body.size > MAX_BODY) return reject(413, "too_large", "Request too large")
         val path = call.request.path()
+        val maxBody = if (path.trimEnd('/') == ROLE_BATCH_PATH) MAX_BATCH_BODY else MAX_BODY
+        val body = call.receiveChannel().readRemaining(maxBody + 1L).readByteArray()
+        if (body.size > maxBody) return reject(413, "too_large", "Request too large")
         if (!signatureValid(call, path, body)) {
             recordFailure(ip)
             return reject(401, "unauthorized", "Invalid signature")
@@ -87,7 +88,9 @@ class RegistrationGuard(
     companion object {
         private const val ACCOUNTS_PATH = "/api/registration/accounts"
         private const val GLOBAL = "all"
+        private const val ROLE_BATCH_PATH = "/api/registration/roles/batch"
         private const val MAX_BODY = 8 * 1024
+        private const val MAX_BATCH_BODY = 256 * 1024
         private const val MAX_SKEW_SECONDS = 300L
         private const val NONCE_MEMORY_MS = 11 * 60_000L
         private val NONCE = Regex("[0-9a-fA-F]{32}")

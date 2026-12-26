@@ -86,7 +86,10 @@ export function AccountsTab({ me }: { me: Me }) {
             <TableRow key={a.id} className={a.id === selected ? "bg-muted" : "cursor-pointer"} onClick={() => setSelected(a.id)}>
               <TableCell>{a.id}</TableCell>
               <TableCell>{a.username}</TableCell>
-              <TableCell>{RANK_LABEL[a.rank]}</TableCell>
+              <TableCell>
+                {RANK_LABEL[a.rank]}
+                {a.forumManaged && <span className="ml-2 text-xs text-muted-foreground">Managed on the forum</span>}
+              </TableCell>
               <TableCell className="text-xs">{formatDate(a.createdAt)}</TableCell>
               <TableCell className="text-xs">{formatDate(a.lastLogin)}</TableCell>
               <TableCell>{a.online ? "yes" : ""}</TableCell>
@@ -176,6 +179,9 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
   const mayPunish = mayAct && target !== "OWNER";
   const isAdmin = rankAtLeast(me.rank, "ADMIN");
   const isOwner = me.rank === "OWNER";
+  // A forum account's rank only changes here to or from owner.
+  const rankAllowed = (r: Rank) =>
+    rankOptions(me.rank).includes(r) && (!detail.account.forumManaged || target === "OWNER" || r === "OWNER");
   const kick = (id: number) => {
     if (!window.confirm(`Kick ${charName(id)} from the game? The game server saves and logs the player out.`)) return;
     run(() => adminApi.kick(accountId, id), `Kick sent for ${charName(id)}; editing turns on once the save is written.`);
@@ -186,7 +192,7 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">
-          {detail.account.username} <span className="text-sm font-normal text-muted-foreground">#{detail.account.id} · {RANK_LABEL[target]}</span>
+          {detail.account.username} <span className="text-sm font-normal text-muted-foreground">#{detail.account.id} · {RANK_LABEL[target]}{detail.account.forumManaged && " · Managed on the forum"}</span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -198,7 +204,7 @@ function AccountDetailPanel({ me, accountId, onChanged }: { me: Me; accountId: n
               <FieldRow label="Rank" htmlFor="acct-rank">
                 <NativeSelect id="acct-rank" value={rank} onChange={(e) => setRank(e.target.value as Rank)}>
                   {[...new Set<Rank>([target, ...rankOptions(me.rank)])].map((r) => (
-                    <option key={r} value={r} disabled={!rankOptions(me.rank).includes(r)}>
+                    <option key={r} value={r} disabled={!rankAllowed(r)}>
                       {RANK_LABEL[r]}
                     </option>
                   ))}

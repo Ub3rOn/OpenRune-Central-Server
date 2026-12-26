@@ -206,6 +206,18 @@ openrune:
 
 An empty `secret` turns the API off (404). The secret does not have to be in the file: set `OPENRUNE_REGISTRATION_SECRET` instead (a set variable wins over the file). Unknown names are only refused at login for realms with "require registration" on; accounts with a pending registration are refused everywhere. Pending accounts that never got a forum user are removed after 24 hours.
 
+### Forum ranks and Discord roles
+
+The forum decides the rank and Discord roles of its accounts. Three more signed routes under `/api/registration`:
+
+- `GET /discord/roles`: the roles of the Discord server, with `assignable` false for those the bot cannot give. `{"available": false, "roles": []}` when the bot is off or unreachable.
+- `POST /accounts/by-forum/{forumUserId}/roles`: `{"rank": "NONE|MOD|ADMIN", "discordRoles": [...], "managedDiscordRoles": [...]}`. Sets the rank and roles of one account and answers `{"rank": ..., "discord": ...}`, where `discord` is `applied`, `not_linked`, `not_in_guild`, `bot_offline`, `failed` or `queued`.
+- `POST /roles/batch`: `{"managedDiscordRoles": [...], "accounts": [{"forumUserId": 1, "rank": "NONE", "discordRoles": []}]}`, at most 100 accounts. Unknown forum users are skipped; Discord changes are queued.
+
+`OWNER` and `DEV` are never added or removed, and roles outside `managedDiscordRoles` stay. A role dropped from the mapping is taken away once. A lower rank kicks an online player.
+
+In Discord the bot needs the "Manage Roles" permission, and its own role must be above every role it gives.
+
 ## Highscores (`/api/highscores`)
 
 Public, read-only and unsigned: `/realms`, `/skills`, `/table/{skill}`, `/table/{skill}/rank`, `/player/{name}`. The lists are rebuilt in memory every `refreshSeconds`. Banned and locked accounts and the ranks in `excludeRights` are left out.
@@ -242,7 +254,7 @@ The admin panel ([`openrune-central-admin-web`](openrune-central-admin-web)) tal
 | Administrator | `ADMINISTRATOR` | ranks player/moderator, passwords, display names, worlds, realms, audit log |
 | Moderator | `MOD` | view accounts and saves, give and lift mutes, kicks, bans and locks |
 
-Acting on another account needs a strictly higher rank (owners excepted). The game sees an owner as an administrator.
+Acting on another account needs a strictly higher rank (owners excepted). The game sees an owner as an administrator. The rank of a forum account is managed on the forum; in the panel it can only be changed to or from owner.
 
 **First start.** While no account has the `OWNER` token, Central logs `Admin setup code: XXXX-XXXX` at startup. The panel then shows "Create owner": enter that code with a new account name, or with an existing game account and its correct password, and that account becomes the owner.
 

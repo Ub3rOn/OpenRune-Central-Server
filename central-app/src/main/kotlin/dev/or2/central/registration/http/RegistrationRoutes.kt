@@ -3,6 +3,10 @@ package dev.or2.central.registration.http
 import dev.or2.central.config.RegistrationConfig
 import dev.or2.central.registration.RegistrationFailure
 import dev.or2.central.registration.RegistrationService
+import dev.or2.central.roles.DiscordRoleApplier
+import dev.or2.central.roles.RoleBatchRequest
+import dev.or2.central.roles.RoleRequest
+import dev.or2.central.roles.RoleSyncService
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createRouteScopedPlugin
@@ -10,9 +14,12 @@ import io.ktor.server.application.install
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.util.AttributeKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -40,6 +47,8 @@ private val json = Json { ignoreUnknownKeys = true }
 
 fun Route.registrationRoutes(
     service: RegistrationService,
+    roleSync: RoleSyncService,
+    discordRoles: DiscordRoleApplier,
     config: RegistrationConfig,
     trustProxy: Boolean,
     clock: () -> Long = System::currentTimeMillis,
@@ -97,6 +106,23 @@ fun Route.registrationRoutes(
             call.handle {
                 service.setEmail(call.forumUserId(), call.body<EmailRequest>().email)
                 call.respond(HttpStatusCode.NoContent)
+            }
+        }
+        // Role calls wait on the database and on Discord, so they stay off the event loop.
+        get("/discord/roles") {
+            call.handle { call.respond(withContext(Dispatchers.IO) { discordRoles.roles() }) }
+        }
+        post("/accounts/by-forum/{forumUserId}/roles") {
+            call.handle {
+                val forumUserId = call.forumUserId()
+                val request = call.body<RoleRequest>()
+                call.respond(withContext(Dispatchers.IO) { roleSync.set(forumUserId, request) })
+            }
+        }
+        post("/roles/batch") {
+            call.handle {
+                val request = call.body<RoleBatchRequest>()
+                call.respond(withContext(Dispatchers.IO) { roleSync.batch(request) })
             }
         }
     }

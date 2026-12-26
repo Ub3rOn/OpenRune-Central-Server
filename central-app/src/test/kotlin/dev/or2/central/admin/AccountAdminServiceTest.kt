@@ -44,6 +44,40 @@ class AccountAdminServiceTest {
         assertEquals(1, AdminTestDb.scalarLong("SELECT count(*) FROM admin_audit_log WHERE action = 'account.rank' AND target_account_id = ?", target))
     }
 
+    private fun linkToForum(accountId: Long) =
+        AdminTestDb.scalarLong("UPDATE accounts SET forum_user_id = 7 WHERE id = ? RETURNING id", accountId)
+
+    @Test
+    fun forumAccountRankIsManagedOnTheForum() {
+        val owner = principal("Boss", "ADMINISTRATOR,OWNER")
+        val target = AdminTestDb.insertAccount("Player", "x", "MOD")
+        linkToForum(target)
+
+        for (rank in listOf(AdminRank.PLAYER, AdminRank.MOD, AdminRank.ADMIN)) {
+            assertEquals(
+                AdminResult.Fail(409, "Rank is managed on the forum."),
+                service.changeRank(owner, target, rank),
+            )
+        }
+        assertEquals("MOD", AdminTestDb.rightsOf(target))
+        assertEquals(0, auditCount())
+        assertTrue(assertIs<AdminResult.Ok<AccountDetail>>(service.detail(owner, target)).value.account.forumManaged)
+        val listed = assertIs<AdminResult.Ok<Page<AccountSummary>>>(service.list(owner, null, 1, 25)).value.items
+        assertEquals(mapOf("Player" to true, "Boss" to false), listed.associate { it.username to it.forumManaged })
+    }
+
+    @Test
+    fun ownerCanStillBeGivenAndTakenFromForumAccounts() {
+        val owner = principal("Boss", "ADMINISTRATOR,OWNER")
+        val target = AdminTestDb.insertAccount("Second", "x", "")
+        linkToForum(target)
+
+        assertIs<AdminResult.Ok<*>>(service.changeRank(owner, target, AdminRank.OWNER))
+        assertEquals("ADMINISTRATOR,OWNER", AdminTestDb.rightsOf(target))
+        assertIs<AdminResult.Ok<*>>(service.changeRank(owner, target, AdminRank.ADMIN))
+        assertEquals("ADMINISTRATOR", AdminTestDb.rightsOf(target))
+    }
+
     @Test
     fun lastOwnerCannotDemoteSelf() {
         val owner = principal("Boss", "ADMINISTRATOR,OWNER")

@@ -62,6 +62,9 @@ class AccountAdminService(
             val target = lockAccount(conn, accountId)
             val from = AdminRank.fromRightsColumn(target.rights)
             requireAllowed(AdminPolicy.check(actor.rank, AdminAction.ChangeRank(to), from, ownerCountLocked(conn)))
+            if (target.forumUserId != null && from != AdminRank.OWNER && to != AdminRank.OWNER) {
+                fail(409, "Rank is managed on the forum.")
+            }
             updateRights(conn, accountId, rightsColumnFor(to, target.rights))
             if (to == AdminRank.PLAYER) sessions.deleteForAccount(accountId, conn)
             audit(conn, actor, "account.rank", accountId) {
@@ -235,6 +238,7 @@ class AccountAdminService(
                 createdAt = rs.isoOrNull("created_at"),
                 lastLogin = rs.isoOrNull("last_login"),
                 online = rs.getBoolean("online"),
+                forumManaged = rs.longOrNull("forum_user_id") != null,
             )
 
         private fun punishment(rs: ResultSet) =

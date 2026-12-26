@@ -9,6 +9,8 @@ import dev.or2.central.config.RegistrationConfig
 import dev.or2.central.config.RegistrationRateLimits
 import dev.or2.central.registration.http.RegistrationGuard
 import dev.or2.central.registration.http.registrationRoutes
+import dev.or2.central.roles.NoDiscordRoles
+import dev.or2.central.roles.RoleSyncService
 import dev.or2.central.util.sha256
 import dev.or2.central.util.toHex
 import io.ktor.client.request.header
@@ -50,7 +52,10 @@ class RegistrationRoutesTest {
     ) = application {
         if (trustProxy) installForwardedHeaders()
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-        routing { registrationRoutes(RegistrationTestSupport.service(), config, trustProxy, clock) }
+        val roles = RoleSyncService(AdminTestDb.dataSource, NoDiscordRoles)
+        routing {
+            registrationRoutes(RegistrationTestSupport.service(), roles, NoDiscordRoles, config, trustProxy, clock)
+        }
     }
 
     private fun nonce() = ByteArray(16).also { SecureRandom().nextBytes(it) }.toHex()
@@ -157,6 +162,64 @@ class RegistrationRoutesTest {
         app(config.copy(allowedIps = listOf("203.0.113.5")), trustProxy = true)
         assertEquals(403, send(headers = mapOf("CF-Connecting-IP" to "203.0.113.6")).status.value)
         assertEquals(200, send(headers = mapOf("CF-Connecting-IP" to "203.0.113.5")).status.value)
+    }
+
+    private fun forumAccount(forumUserId: Int): Long {
+        val id = AdminTestDb.insertAccount("Player $forumUserId", "x", "")
+        AdminTestDb.scalarLong("UPDATE accounts SET forum_user_id = ? WHERE id = ? RETURNING id", forumUserId, id)
+        return id
+    }
+
+    @Test
+    fun roleRoutesRequireASignature() = testApplication {
+        app()
+        val id = forumAccount(5)
+        val body = """{"rank":"MOD","discordRoles":[],"managedDiscordRoles":[]}"""
+        val batch = """{"managedDiscordRoles":[],"accounts":[{"forumUserId":5,"rank":"MOD","discordRoles":[]}]}"""
+        assertEquals(401, send("/api/registration/discord/roles", "", HttpMethod.Get, secret = "wrong").status.value)
+        assertEquals(401, send("/api/registration/accounts/by-forum/5/roles", body, secret = "wrong").status.value)
+        assertEquals(401, send("/api/registration/roles/batch", batch, secret = "wrong").status.value)
+        assertEquals("", AdminTestDb.rightsOf(id))
+    }
+
+    @Test
+    fun servesTheRoleRoutes() = testApplication {
+        app()
+        val id = forumAccount(5)
+
+        val list = send("/api/registration/discord/roles", "", HttpMethod.Get)
+        assertEquals(200, list.status.value)
+        assertEquals("""{"available":false,"roles":[]}""", list.bodyAsText())
+
+        val body = """{"rank":"MOD","discordRoles":["1"],"managedDiscordRoles":["1"]}"""
+        val set = send("/api/registration/accounts/by-forum/5/roles", body)
+        assertEquals(200, set.status.value)
+        assertEquals("""{"rank":"MOD","discord":"not_linked"}""", set.bodyAsText())
+        assertEquals("MOD", AdminTestDb.rightsOf(id))
+
+        val unknown = send("/api/registration/accounts/by-forum/6/roles", body)
+        assertEquals(404, unknown.status.value)
+        assertTrue("\"code\":\"unknown_account\"" in unknown.bodyAsText())
+
+        val batch =
+            send(
+                "/api/registration/roles/batch",
+                """{"managedDiscordRoles":[],"accounts":[{"forumUserId":5,"rank":"NONE","discordRoles":[]},""" +
+                    """{"forumUserId":6,"rank":"NONE","discordRoles":[]}]}""",
+            )
+        assertEquals(200, batch.status.value)
+        assertEquals("""{"updated":1,"unknown":[6],"discordQueued":0}""", batch.bodyAsText())
+        assertEquals("", AdminTestDb.rightsOf(id))
+    }
+
+    @Test
+    fun acceptsAFullBatch() = testApplication {
+        app()
+        val roles = (1..10).joinToString(",") { "\"${123456789012345000L + it}\"" }
+        val accounts = (1..100).joinToString(",") { """{"forumUserId":$it,"rank":"NONE","discordRoles":[$roles]}""" }
+        val response =
+            send("/api/registration/roles/batch", """{"managedDiscordRoles":[$roles],"accounts":[$accounts]}""")
+        assertEquals(200, response.status.value, response.bodyAsText())
     }
 
     @Test
