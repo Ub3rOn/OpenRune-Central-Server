@@ -75,6 +75,12 @@ object RegistrationTestSupport {
             WorldConnection(worldId = WORLD_ID, channel = EmbeddedChannel(), handshakeDone = true).also {
                 it.realmDevMode = row.realmDevMode
                 it.requireRegistration = row.requireRegistration
+                it.loginRestrictionsEnabled = row.loginRestrictionsEnabled
+                it.loginMinTotalLevel = row.loginMinTotalLevel
+                it.loginMinRightsToken = row.loginMinRightsToken
+                it.loginGateMinLevelEnabled = row.loginGateMinLevelEnabled
+                it.loginGateRightsEnabled = row.loginGateRightsEnabled
+                it.loginGateWhitelistEnabled = row.loginGateWhitelistEnabled
             }
         return service.login(connection, username, password, null)
     }
