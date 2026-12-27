@@ -18,6 +18,7 @@ import dev.or2.central.config.CentralConfig
 import dev.or2.central.config.DiscordRuntimeConfig
 import dev.or2.central.config.toPasswordAuthConfig
 import dev.or2.central.config.resolveDiscordRuntimeConfig
+import dev.or2.central.discord.DiscordAccountLinks
 import dev.or2.central.discord.DiscordRuntime
 import dev.or2.central.config.DataSourceFactory
 import dev.or2.central.db.DevWorldSeeder
@@ -124,6 +125,7 @@ object CentralApplication {
                 koin.get<RegistrationService>(),
                 koin.get<RoleSyncService>(),
                 koin.get<DiscordRoleApplier>(),
+                koin.get<DiscordAccountLinks>(),
                 config.registration,
                 config.http.trustProxy,
             )
@@ -332,6 +334,7 @@ object CentralApplication {
                 if (get<DiscordRuntimeConfig>().enabled) get<DiscordRuntime.Components>().roleSync else NoDiscordRoles
             }
             single { RoleSyncService(get(), get()) }
+            single { DiscordAccountLinks(get()) }
             single {
                 DiscordLinkHandler(
                     linkService = get<DiscordRuntime.Components>().linkService,

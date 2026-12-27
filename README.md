@@ -214,6 +214,11 @@ The forum decides the rank and Discord roles of its accounts. Three more signed 
 - `POST /accounts/by-forum/{forumUserId}/roles`: `{"rank": "NONE|MOD|ADMIN", "discordRoles": [...], "managedDiscordRoles": [...]}`. Sets the rank and roles of one account and answers `{"rank": ..., "discord": ...}`, where `discord` is `applied`, `not_linked`, `not_in_guild`, `bot_offline`, `failed` or `queued`.
 - `POST /roles/batch`: `{"managedDiscordRoles": [...], "accounts": [{"forumUserId": 1, "rank": "NONE", "discordRoles": []}]}`, at most 100 accounts. Unknown forum users are skipped; Discord changes are queued.
 
+The forum also links Discord accounts (one per game account), signed like the others:
+
+- `PUT /accounts/by-forum/{forumUserId}/discord`: `{"discordUserId": "..."}`. 204, or 409 `discord_in_use` when another account has that Discord user.
+- `DELETE /accounts/by-forum/{forumUserId}/discord`: 204, also when nothing was linked.
+
 `OWNER` and `DEV` are never added or removed, and roles outside `managedDiscordRoles` stay. A role dropped from the mapping is taken away once. A lower rank kicks an online player.
 
 In Discord the bot needs the "Manage Roles" and "Manage Nicknames" permissions, and its own role must be above every role it gives.

@@ -7,6 +7,7 @@ import dev.or2.central.admin.AdminTestDb
 import dev.or2.central.admin.http.installForwardedHeaders
 import dev.or2.central.config.RegistrationConfig
 import dev.or2.central.config.RegistrationRateLimits
+import dev.or2.central.discord.DiscordAccountLinks
 import dev.or2.central.registration.http.RegistrationGuard
 import dev.or2.central.registration.http.registrationRoutes
 import dev.or2.central.roles.NoDiscordRoles
@@ -54,7 +55,8 @@ class RegistrationRoutesTest {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         val roles = RoleSyncService(AdminTestDb.dataSource, NoDiscordRoles)
         routing {
-            registrationRoutes(RegistrationTestSupport.service(), roles, NoDiscordRoles, config, trustProxy, clock)
+            val links = DiscordAccountLinks(AdminTestDb.dataSource)
+            registrationRoutes(RegistrationTestSupport.service(), roles, NoDiscordRoles, links, config, trustProxy, clock)
         }
     }
 
@@ -210,6 +212,35 @@ class RegistrationRoutesTest {
         assertEquals(200, batch.status.value)
         assertEquals("""{"updated":1,"unknown":[6],"discordQueued":0}""", batch.bodyAsText())
         assertEquals("", AdminTestDb.rightsOf(id))
+    }
+
+    @Test
+    fun servesTheDiscordLinkRoutes() = testApplication {
+        app()
+        val first = forumAccount(5)
+        forumAccount(6)
+        val body = """{"discordUserId":"197046182801965057"}"""
+        fun path(forumUserId: Int) = "/api/registration/accounts/by-forum/$forumUserId/discord"
+        fun linked() = AdminTestDb.scalarLong("SELECT count(*) FROM accounts WHERE discord_id IS NOT NULL")
+
+        assertEquals(401, send(path(5), body, HttpMethod.Put, secret = "wrong").status.value)
+        assertEquals(0, linked())
+        assertEquals(204, send(path(5), body, HttpMethod.Put).status.value)
+        assertEquals(204, send(path(5), body, HttpMethod.Put).status.value)
+
+        val taken = send(path(6), body, HttpMethod.Put)
+        assertEquals(409, taken.status.value)
+        assertTrue("\"code\":\"discord_in_use\"" in taken.bodyAsText())
+
+        assertEquals(400, send(path(6), """{"discordUserId":"abc"}""", HttpMethod.Put).status.value)
+        assertEquals(400, send(path(6), "{}", HttpMethod.Put).status.value)
+        assertEquals(404, send(path(7), body, HttpMethod.Put).status.value)
+
+        assertEquals(401, send(path(5), "", HttpMethod.Delete, secret = "wrong").status.value)
+        assertEquals("197046182801965057", AdminTestDb.scalarString("SELECT discord_id FROM accounts WHERE id = ?", first))
+        assertEquals(204, send(path(5), "", HttpMethod.Delete).status.value)
+        assertEquals(204, send(path(5), "", HttpMethod.Delete).status.value)
+        assertEquals(0, linked())
     }
 
     @Test

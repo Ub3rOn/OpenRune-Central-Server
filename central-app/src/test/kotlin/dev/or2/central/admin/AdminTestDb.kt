@@ -16,6 +16,13 @@ object AdminTestDb {
         postgres.postgresDatabase.also { FlywayMigrator.migrate(it) }
     }
 
+    fun emptyDatabase(name: String): DataSource {
+        postgres.postgresDatabase.connection.use { conn ->
+            conn.createStatement().use { it.execute("CREATE DATABASE $name") }
+        }
+        return postgres.getDatabase("postgres", name)
+    }
+
     fun reset() {
         dataSource.connection.use { conn ->
             conn.createStatement().use {

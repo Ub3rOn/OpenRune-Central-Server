@@ -1,11 +1,14 @@
 package dev.or2.central.admin
 
 import dev.or2.sql.OpenRuneSql
+import java.sql.SQLException
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import org.flywaydb.core.Flyway
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class AdminMigrationTest {
     @BeforeTest fun reset() = AdminTestDb.reset()
@@ -47,6 +50,36 @@ class AdminMigrationTest {
         )
         AdminTestDb.scalarLong("DELETE FROM accounts WHERE id = ? RETURNING id", account)
         assertEquals(0, AdminTestDb.scalarLong("SELECT count(*) FROM account_discord_roles"))
+    }
+
+    @Test
+    fun duplicateDiscordLinksKeepTheLowestAccount() {
+        val dataSource = AdminTestDb.emptyDatabase("discord_link_duplicates")
+        fun flyway(target: String) =
+            Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(target).load()
+        fun execute(sql: String) =
+            dataSource.connection.use { conn -> conn.createStatement().use { it.execute(sql) } }
+        fun discordIds() =
+            dataSource.connection.use { conn ->
+                conn.createStatement().use { st ->
+                    st.executeQuery("SELECT discord_id FROM accounts ORDER BY id").use { rs ->
+                        buildList { while (rs.next()) add(rs.getString(1)) }
+                    }
+                }
+            }
+        flyway("38").migrate()
+        listOf("'111'", "'111'", "'222'", "''", "''", "NULL").forEachIndexed { i, discordId ->
+            execute("INSERT INTO accounts (account_name, password_hash, discord_id) VALUES ('p$i', 'x', $discordId)")
+        }
+
+        flyway("latest").migrate()
+
+        assertEquals(listOf("111", null, "222", "", "", null), discordIds())
+        val refused =
+            assertFailsWith<SQLException> {
+                execute("INSERT INTO accounts (account_name, password_hash, discord_id) VALUES ('late', 'x', '111')")
+            }
+        assertEquals("23505", refused.sqlState)
     }
 
     @Test

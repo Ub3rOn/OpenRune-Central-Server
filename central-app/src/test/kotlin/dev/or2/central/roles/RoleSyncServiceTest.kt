@@ -141,22 +141,6 @@ class RoleSyncServiceTest {
     }
 
     @Test
-    fun `highest rank names a shared Discord user`() {
-        val player = namedAccount("Player")
-        val mod = namedAccount("Modder", forumUserId = 8, rank = "MOD")
-        link(player, "111")
-        link(mod, "111")
-        service.awaitIdle()
-
-        assertEquals("Modder", applier.nicknames[111]?.name)
-
-        service.set(FORUM_ID, request("MOD"))
-        service.awaitIdle()
-
-        assertEquals("Player", applier.nicknames[111]?.name)
-    }
-
-    @Test
     fun `account without character sets no name`() {
         linkedAccount("111")
         service.awaitIdle()
@@ -319,12 +303,10 @@ class RoleSyncServiceTest {
     }
 
     @Test
-    fun `accounts sharing a Discord user get the union`() {
+    fun `a Discord user moved to another account keeps only the new roles`() {
         val first = linkedAccount("111")
+        setDiscordId(first, "")
         val second = linkedAccount("111", forumUserId = 8, wanted = "2")
-        assertEquals(setOf(1L, 2L), applier.held[111])
-
-        link(first, "")
         service.awaitIdle()
 
         assertEquals(setOf(2L), applier.held[111])
@@ -389,8 +371,9 @@ class RoleSyncServiceTest {
     fun `swapped links are both synced`() {
         val first = linkedAccount("111")
         val second = linkedAccount("222", forumUserId = 8, wanted = "2")
-        setDiscordId(first, "222")
+        setDiscordId(first, "")
         setDiscordId(second, "111")
+        setDiscordId(first, "222")
 
         service.reapply(first)
         service.awaitIdle()
@@ -587,8 +570,8 @@ class RoleSyncServiceTest {
 
     @Test
     fun `reapplyAll syncs every linked and previously applied user once`() {
-        linkedAccount("111")
         setDiscordId(linkedAccount("111", forumUserId = 8), "222")
+        linkedAccount("111")
         forumAccount(forumUserId = 9)
         applier.users.clear()
 

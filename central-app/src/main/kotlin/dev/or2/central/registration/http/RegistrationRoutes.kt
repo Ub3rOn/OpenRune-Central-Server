@@ -1,6 +1,7 @@
 package dev.or2.central.registration.http
 
 import dev.or2.central.config.RegistrationConfig
+import dev.or2.central.discord.DiscordAccountLinks
 import dev.or2.central.registration.RegistrationFailure
 import dev.or2.central.registration.RegistrationService
 import dev.or2.central.roles.DiscordRoleApplier
@@ -16,6 +17,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.util.AttributeKey
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +44,9 @@ private data class PasswordRequest(val passwordHash: String)
 @Serializable
 private data class EmailRequest(val email: String)
 
+@Serializable
+private data class DiscordRequest(val discordUserId: String)
+
 private val VERIFIED_BODY = AttributeKey<ByteArray>("gamelink.body")
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -49,6 +54,7 @@ fun Route.registrationRoutes(
     service: RegistrationService,
     roleSync: RoleSyncService,
     discordRoles: DiscordRoleApplier,
+    discordLinks: DiscordAccountLinks,
     config: RegistrationConfig,
     trustProxy: Boolean,
     clock: () -> Long = System::currentTimeMillis,
@@ -105,6 +111,21 @@ fun Route.registrationRoutes(
         post("/accounts/by-forum/{forumUserId}/email") {
             call.handle {
                 service.setEmail(call.forumUserId(), call.body<EmailRequest>().email)
+                call.respond(HttpStatusCode.NoContent)
+            }
+        }
+        put("/accounts/by-forum/{forumUserId}/discord") {
+            call.handle {
+                val forumUserId = call.forumUserId()
+                val discordUserId = call.body<DiscordRequest>().discordUserId
+                withContext(Dispatchers.IO) { discordLinks.link(forumUserId, discordUserId) }
+                call.respond(HttpStatusCode.NoContent)
+            }
+        }
+        delete("/accounts/by-forum/{forumUserId}/discord") {
+            call.handle {
+                val forumUserId = call.forumUserId()
+                withContext(Dispatchers.IO) { discordLinks.unlink(forumUserId) }
                 call.respond(HttpStatusCode.NoContent)
             }
         }
