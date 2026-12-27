@@ -72,7 +72,6 @@ import dev.or2.central.worldlink.handlers.HelloHandler
 import dev.or2.central.worldlink.handlers.LoginHandler
 import dev.or2.central.worldlink.handlers.LogoutHandler
 import dev.or2.central.worldlink.handlers.PushSubscribeHandler
-import dev.or2.central.worldlink.handlers.DiscordLinkHandler
 import dev.or2.central.worldlink.handlers.SocialHandler
 import dev.or2.central.worldlink.net.WorldLinkServer
 import io.ktor.serialization.kotlinx.json.json
@@ -324,7 +323,6 @@ object CentralApplication {
             single {
                 val koin = getKoin()
                 DiscordRuntime.create(
-                    dataSource = get(),
                     config = get(),
                     sessionRepository = get(),
                     roleSyncService = { koin.get<RoleSyncService>() },
@@ -336,13 +334,6 @@ object CentralApplication {
             single { RoleSyncService(get(), get()) }
             single { DiscordAccountLinks(get()) }
             single {
-                DiscordLinkHandler(
-                    linkService = get<DiscordRuntime.Components>().linkService,
-                    messenger = get<DiscordRuntime.Components>().linkMessenger,
-                    discordConfig = get(),
-                )
-            }
-            single {
                 WorldLinkHandler(
                     helloHandler = get(),
                     loginHandler = get(),
@@ -350,7 +341,6 @@ object CentralApplication {
                     heartbeatHandler = get(),
                     logoutHandler = get(),
                     socialHandler = get(),
-                    discordLinkHandler = get(),
                     registry = get(),
                     worldPresenceService = get(),
                 )

@@ -8,7 +8,6 @@ import dev.or2.central.worldlink.handlers.LogoutHandler
 import dev.or2.central.worldlink.handlers.PushSubscribeHandler
 import dev.or2.central.worldlink.protocol.PacketCatalog
 import dev.or2.central.worldlink.protocol.WorldOpcodes
-import dev.or2.central.worldlink.handlers.DiscordLinkHandler
 import dev.or2.central.worldlink.handlers.SocialHandler
 import dev.or2.central.worldlink.protocol.packets.outgoing.impl.HelloRejectPacket
 import dev.or2.central.worldlink.protocol.packets.outgoing.impl.LoginFailPacket
@@ -22,7 +21,6 @@ class WorldLinkHandler(
     private val heartbeatHandler: HeartbeatHandler,
     private val logoutHandler: LogoutHandler,
     private val socialHandler: SocialHandler,
-    private val discordLinkHandler: DiscordLinkHandler,
     private val registry: WorldConnectionRegistry,
     private val worldPresenceService: WorldPresenceService,
 ) {
@@ -56,10 +54,6 @@ class WorldLinkHandler(
                 WorldOpcodes.OP_WORLD_CHAT_FILTERS,
                 WorldOpcodes.OP_WORLD_SOCIAL_SYNC,
                 -> socialHandler.handle(connection, input.opcode, input)
-                WorldOpcodes.OP_GAME_DISCORD_LINK_PENDING ->
-                    discordLinkHandler.handlePending(connection, input)
-                WorldOpcodes.OP_GAME_DISCORD_LINK_INVALIDATE ->
-                    discordLinkHandler.handleInvalidate(connection, input)
                 else -> rejectBadShape(connection)
             }
         } finally {

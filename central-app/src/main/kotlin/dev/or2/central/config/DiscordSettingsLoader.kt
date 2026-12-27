@@ -13,8 +13,6 @@ internal const val DISCORD_SETTINGS_FILE_NAME = "discord-settings.yml"
 internal data class DiscordSettingsFile(
     val botToken: String = "",
     val guildId: Long = 0L,
-    val pendingTtlMinutes: Long = 15L,
-    val maxWrongAttempts: Int = 3,
 )
 
 internal fun loadDiscordSettingsFile(): DiscordSettingsFile {
@@ -36,18 +34,12 @@ private fun parseDiscordSettingsFile(path: Path): DiscordSettingsFile {
     return DiscordSettingsFile(
         botToken = flat.stringValue("bot-token"),
         guildId = flat.longValue("guild-id"),
-        pendingTtlMinutes = flat.longValue("pending-ttl-minutes", 15L).coerceAtLeast(1L),
-        maxWrongAttempts = flat.intValue("max-wrong-attempts", 3).coerceAtLeast(1),
     )
 }
 
 private fun Map<String, String>.stringValue(key: String): String = this[key]?.trim().orEmpty()
 
-private fun Map<String, String>.longValue(key: String, default: Long = 0L): Long =
-    this[key]?.trim()?.toLongOrNull() ?: default
-
-private fun Map<String, String>.intValue(key: String, default: Int): Int =
-    this[key]?.trim()?.toIntOrNull() ?: default
+private fun Map<String, String>.longValue(key: String): Long = this[key]?.trim()?.toLongOrNull() ?: 0L
 
 private fun resolveDiscordSettingsPath(): Path? {
     System.getenv("OPENRUNE_DISCORD_SETTINGS")?.trim()?.takeIf { it.isNotEmpty() }?.let { explicit ->

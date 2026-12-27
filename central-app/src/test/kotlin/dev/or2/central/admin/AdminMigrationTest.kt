@@ -83,6 +83,16 @@ class AdminMigrationTest {
     }
 
     @Test
+    fun discordLinkPendingTableIsGone() {
+        assertEquals(
+            0,
+            AdminTestDb.scalarLong(
+                "SELECT count(*) FROM information_schema.tables WHERE table_name = 'discord_link_pending'",
+            ),
+        )
+    }
+
+    @Test
     fun auditRepositoryWritesAndPages() {
         val actor = AdminTestDb.insertAccount("Boss", "x", "ADMINISTRATOR,OWNER")
         val repo = AdminAuditRepository(AdminTestDb.dataSource)

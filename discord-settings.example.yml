@@ -1,7 +1,5 @@
-# Discord bot for account linking and online-player status.
+# Discord bot for roles, nicknames and online-player status.
 # Disabled when bot-token is empty (default).
 
 # bot-token: ""
 # guild-id: 0
-# pending-ttl-minutes: 15
-# max-wrong-attempts: 3

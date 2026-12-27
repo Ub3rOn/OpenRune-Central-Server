@@ -29,17 +29,7 @@ object WorldOpcodes {
     const val OP_SERVER_DISCORD_ID_SYNC: Int = 86
     const val OP_SERVER_DISPLAY_NAME_SYNC: Int = 87
 
-    const val OP_GAME_DISCORD_LINK_PENDING: Int = 88
-    const val OP_GAME_DISCORD_LINK_PENDING_OK: Int = 89
-    const val OP_GAME_DISCORD_LINK_PENDING_FAIL: Int = 90
-    const val OP_GAME_DISCORD_LINK_INVALIDATE: Int = 91
-    const val OP_GAME_DISCORD_LINK_INVALIDATE_ACK: Int = 92
-
-    const val GAME_DISCORD_LINK_PENDING_FAIL_BAD_FRAME: Int = 1
-    const val GAME_DISCORD_LINK_PENDING_FAIL_ALREADY_LINKED: Int = 2
-    const val GAME_DISCORD_LINK_PENDING_FAIL_DISCORD_NOT_FOUND: Int = 3
-    const val GAME_DISCORD_LINK_PENDING_FAIL_UNAVAILABLE: Int = 4
-    const val GAME_DISCORD_LINK_USERNAME_MAX_UTF8: Int = 128
+    // 88-92: retired Discord link packets, do not reuse
 
     const val OP_WORLD_PM_RELAY: Int = 96
     const val OP_WORLD_FRIEND_ADD: Int = 97
