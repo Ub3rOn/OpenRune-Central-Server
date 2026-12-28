@@ -93,9 +93,9 @@ class BugIssueTextTest {
         val body = BugIssueText.body(report(body = "", attachments = 1), null)
 
         assertTrue("(no text)" in body, body)
-        assertTrue(body.endsWith("\nHas 1 attachment, see the Discord post."), body)
+        assertTrue(body.endsWith("\nHas 1 attachment, see the post."), body)
         assertEquals(
-            "```\n(no text)\n```\nHas 3 attachments, see the Discord post.",
+            "```\n(no text)\n```\nHas 3 attachments, see the post.",
             BugIssueText.comment("  \n", 3),
         )
     }

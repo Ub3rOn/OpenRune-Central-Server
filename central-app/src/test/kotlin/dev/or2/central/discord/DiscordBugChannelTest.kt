@@ -153,7 +153,7 @@ class DiscordBugChannelTest {
 
     private fun sendVia(forum: BugForum, id: Long = POST): Boolean {
         channel.bind(forum)
-        return channel.send(id.toString(), "Hi")
+        return channel.send(id.toString(), "Hi", 1)
     }
 
     @Test
@@ -257,7 +257,7 @@ class DiscordBugChannelTest {
 
     @Test
     fun `send before the first catch-up fails`() {
-        assertFailsWith<IllegalStateException> { channel.send("10", "Hi") }
+        assertFailsWith<IllegalStateException> { channel.send("10", "Hi", 1) }
     }
 
     @Test

@@ -27,6 +27,24 @@ class BugTrackerConfigTest {
           model-key: "key-1"
         """.trimIndent()
 
+    private val forumLines = "\n  forum-url: \"https://forum.example/board\"\n  forum-secret: \"forum-1\""
+
+    @Test
+    fun `reads the forum, which is optional but not half`() {
+        val bugs = parse(bugsSection + forumLines).bugs
+
+        assertEquals("https://forum.example/board", bugs.forumUrl)
+        assertEquals("forum-1", bugs.forumSecret)
+        assertTrue(bugs.forumEnabled)
+        assertFalse("forum-1" in bugs.toString())
+        assertFalse(parse(bugsSection).bugs.forumEnabled)
+        assertEquals(emptyList(), warningsFor("$botSettings$bugsSection$forumLines"))
+        assertTrue(warningsFor("$botSettings$bugsSection\n  forum-secret: x").single().endsWith("bugs.forum-url"))
+        val insecure = "$botSettings$bugsSection${forumLines.replace("https", "http")}"
+        assertTrue(warningsFor(insecure).single().endsWith("bugs.forum-url"))
+        assertFalse(parse(insecure).bugs.forumEnabled)
+    }
+
     private fun parse(yaml: String): DiscordSettingsFile {
         val path = dir.resolve(DISCORD_SETTINGS_FILE_NAME)
         path.writeText(yaml)

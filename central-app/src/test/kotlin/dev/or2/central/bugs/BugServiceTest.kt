@@ -439,7 +439,9 @@ class BugServiceTest {
         service.fileAndSend()
 
         assertEquals("Better title", before.title)
-        assertEquals(before, tracker.get(1))
+        assertEquals(before, tracker.get(1).copy(body = before.body))
+        assertTrue(tracker.get(1).body.startsWith(before.body))
+        assertEquals(listOf("On the website"), additions(1))
         assertEquals(4, triager.texts.size)
         assertEquals(1, replies.texts().count { it == QUESTION })
         assertEquals("Thanks, noted! I added it to bug #1.", replies.texts().last())
@@ -547,7 +549,7 @@ class BugServiceTest {
     }
 
     @Test
-    fun `follow-up of the reporter becomes one comment, others are ignored`() {
+    fun `follow-up of the reporter is added to the issue once, others are ignored`() {
         service.submit(report("1"))
         followUp("m1", "It is `broken`", attachments = 2)
         followUp("m1", "It is `broken`", attachments = 2)
@@ -556,7 +558,9 @@ class BugServiceTest {
         service.fileAndSend()
         service.fileAndSend()
 
-        assertEquals(listOf(1 to BugIssueText.comment("It is `broken`", 2)), tracker.comments)
+        assertEquals(listOf("It is `broken`"), additions(1))
+        assertTrue(tracker.get(1).body.endsWith(BugIssueText.comment("It is `broken`", 2)))
+        assertEquals(emptyList(), tracker.comments)
     }
 
     @Test
@@ -565,12 +569,12 @@ class BugServiceTest {
         service.submit(report("1"))
         followUp("m1", "More")
         service.fileAndSend()
-        assertEquals(emptyList(), tracker.comments)
+        assertEquals(emptyList(), tracker.created)
         assertEquals(0, tracker.failures)
 
         clock.advance(minutes = 1)
         service.fileAndSend()
-        assertEquals(1, tracker.comments.size)
+        assertEquals(listOf("More"), additions(1))
     }
 
     @Test
@@ -578,7 +582,7 @@ class BugServiceTest {
         file("1")
         repeat(21) { followUp("m$it", "Message $it") }
         service.fileAndSend()
-        assertEquals((0..19).map { 1 to BugIssueText.comment("Message $it", 0) }, tracker.comments)
+        assertEquals((0..19).map { "Message $it" }, additions(1))
     }
 
     @Test
@@ -589,11 +593,11 @@ class BugServiceTest {
         pool.shutdown()
         assertTrue(pool.awaitTermination(60, TimeUnit.SECONDS))
         service.fileAndSend()
-        assertEquals(20, tracker.comments.size)
+        assertEquals(20, additions(1).size)
     }
 
     @Test
-    fun `failed comment keeps the order of its report and does not stop others`() {
+    fun `failed addition keeps the order of its report and does not stop others`() {
         file("1")
         file("2")
         followUp("m1", "First")
@@ -601,13 +605,102 @@ class BugServiceTest {
         followUp("m3", "Elsewhere", sourceId = "2")
         tracker.failures = 1
         service.fileAndSend()
-        assertEquals(listOf(2 to BugIssueText.comment("Elsewhere", 0)), tracker.comments)
+        assertEquals(listOf("Elsewhere"), additions(2))
+        assertEquals(emptyList(), additions(1))
 
         clock.advance(minutes = 1)
         service.fileAndSend()
+        assertEquals(listOf("First", "Second"), additions(1))
+    }
+
+    @Test
+    fun `an answer is worked into the issue and is there once`() {
+        file("1")
+        triager.answer = { gameTriage().copy(missing = listOf(BugQuestion.STEPS)) }
+        service.triagePending()
+        followUp("m1", "I clicked it")
+        triager.answer = { gameTriage().copy(summary = "The whole story") }
+        service.triagePending()
+        service.fileAndSend()
+
+        assertTrue("The whole story" in tracker.get(1).body)
+        assertTrue("Body 1" in tracker.get(1).body)
+        assertEquals(listOf("I clicked it"), additions(1))
+        assertEquals(emptyList(), tracker.comments)
+    }
+
+    @Test
+    fun `follow-up sent during the Qwen call is not lost`() {
+        file("1")
+        triager.answer = {
+            followUp("m1", "One more thing")
+            service.fileAndSend()
+            gameTriage()
+        }
+        service.triagePending()
+        assertEquals(listOf("One more thing"), additions(1))
+    }
+
+    @Test
+    fun `a new triage keeps the notes of the owner`() {
+        file("1")
+        triager.answer = { gameTriage().copy(missing = listOf(BugQuestion.STEPS), duplicates = listOf(9)) }
+        service.triagePending()
+        tracker.edit(1) { it.copy(body = it.body.replace("\n", "\r\n") + "\r\n\r\nMy note") }
+        followUp("m1", "I clicked it")
+        service.fileAndSend()
+        triager.answer = { gameTriage().copy(summary = "The whole story") }
+        service.triagePending()
+
         assertEquals(
-            listOf("First", "Second").map { 1 to BugIssueText.comment(it, 0) },
-            tracker.comments.drop(1),
+            """
+            <!-- bug-source: discord:1 -->
+
+            **Summary (Qwen):** The whole story
+            **Reporter:** Name · https://discord.invalid/1
+
+            **Original report:**
+            ```
+            Body 1
+            ```
+
+            My note
+
+            **Added by the reporter:** <!-- follow-up 3 -->
+            ```
+            I clicked it
+            ```
+            """.trimIndent(),
+            tracker.get(1).body,
+        )
+    }
+
+    @Test
+    fun `follow-up keeps what the owner wrote and chose`() {
+        file("1")
+        tracker.edit(1) { it.copy(title = "Mine", body = it.body + "\r\nMy note", labels = setOf("website")) }
+        followUp("m1", "More")
+        service.fileAndSend()
+
+        val issue = tracker.get(1)
+        assertEquals("Mine", issue.title)
+        assertEquals(setOf("website"), issue.labels)
+        assertTrue("\r\nMy note\n\n" in issue.body)
+        assertEquals(listOf("More"), additions(1))
+    }
+
+    @Test
+    fun `follow-up on a closed issue or a full one becomes a comment`() {
+        file("1")
+        file("2")
+        tracker.close(1, "completed")
+        tracker.edit(2) { it.copy(body = it.body + "x".repeat(60_000)) }
+        followUp("m1", "Still broken")
+        followUp("m2", "More", sourceId = "2")
+        service.fileAndSend()
+        assertEquals(
+            listOf(1 to BugIssueText.comment("Still broken", 0), 2 to BugIssueText.comment("More", 0)),
+            tracker.comments,
         )
     }
 
@@ -682,7 +775,7 @@ class BugServiceTest {
     }
 
     @Test
-    fun `comment is given up after two hundred failed attempts and then frees the next one`() {
+    fun `addition is given up after two hundred failed attempts and then frees the next one`() {
         file("1")
         followUp("m1", "First")
         followUp("m2", "Second")
@@ -692,14 +785,14 @@ class BugServiceTest {
             assertEquals(0, tracker.failures, "attempt ${it + 1}")
             clock.advance(minutes = 60)
         }
-        assertEquals(emptyList(), tracker.comments)
+        assertEquals(emptyList(), additions(1))
 
         tracker.failures = 1
         service.fileAndSend()
-        assertEquals(listOf(1 to BugIssueText.comment("Second", 0)), tracker.comments)
+        assertEquals(listOf("Second"), additions(1))
         clock.advance(minutes = 60)
         service.fileAndSend()
-        assertEquals(1, tracker.comments.size)
+        assertEquals(listOf("Second"), additions(1))
     }
 
     @Test
@@ -714,7 +807,7 @@ class BugServiceTest {
         val stored = BugReport("discord", "1", "url", "reporter", "Name", "Title", "Body", 0)
         assertEquals("Title", tracker.created.single().title)
         assertEquals(BugIssueText.body(stored, null), tracker.created.single().body)
-        assertEquals(listOf(1 to BugIssueText.comment("More", 0)), tracker.comments)
+        assertEquals(listOf("More"), additions(1))
     }
 
     @Test
@@ -773,6 +866,12 @@ class BugServiceTest {
 
     private fun newService(triager: BugTriager? = this.triager) =
         BugService(BugStore(AdminTestDb.dataSource), tracker, triager, mapOf("discord" to replies), clock)
+
+    private fun additions(number: Int): List<String> =
+        Regex("\\*\\*Added by the reporter:\\*\\* <!-- follow-up \\d+ -->\n`+\n(.*?)\n`+(?:\n|$)", RegexOption.DOT_MATCHES_ALL)
+            .findAll(tracker.get(number).body)
+            .map { it.groupValues[1] }
+            .toList()
 
     private fun file(sourceId: String) {
         service.submit(report(sourceId))
@@ -907,7 +1006,7 @@ class BugServiceTest {
         val failing = mutableSetOf<String>()
         var onSend: () -> Unit = {}
 
-        override fun send(sourceId: String, text: String): Boolean {
+        override fun send(sourceId: String, text: String, messageId: Int): Boolean {
             attempts += sourceId
             onSend()
             if (sourceId in failing) error("Discord is down")

@@ -121,7 +121,7 @@ class QwenTriagerTest {
         val triage = triage(answer(title = "a\nb " + "t".repeat(200), summary = "s\r\n\n".repeat(700)))
 
         assertEquals("a b " + "t".repeat(76), triage.title)
-        assertEquals("s ".repeat(300), triage.summary)
+        assertEquals("s ".repeat(500), triage.summary)
     }
 
     @Test

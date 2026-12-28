@@ -43,6 +43,8 @@ data class Triage(
     val missing: List<BugQuestion> = emptyList(),
 )
 
+class FollowUp(val id: Int, val text: String, val attachments: Int)
+
 data class BugIssue(
     val number: Int,
     val title: String,

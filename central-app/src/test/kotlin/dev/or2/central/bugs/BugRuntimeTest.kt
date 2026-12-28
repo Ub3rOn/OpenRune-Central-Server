@@ -30,8 +30,10 @@ class BugRuntimeTest {
         logger.isAdditive = true
     }
 
-    private fun runtime(file: () -> Unit = {}, triage: () -> Unit = {}, poll: () -> Unit = {}) =
-        BugRuntime(file, triage, poll, workEvery = Duration.ofMillis(10), pollEvery = Duration.ofMillis(10))
+    private fun runtime(file: () -> Unit = {}, triage: () -> Unit = {}, poll: () -> Unit = {}, read: () -> Unit = {}): BugRuntime {
+        val often = Duration.ofMillis(10)
+        return BugRuntime(file, triage, poll, read, workEvery = often, pollEvery = often, readEvery = often)
+    }
 
     private fun CountDownLatch.awaitShortly() = await(10, TimeUnit.SECONDS)
 
@@ -68,6 +70,7 @@ class BugRuntimeTest {
         val filed = CountDownLatch(2)
         val triaged = CountDownLatch(2)
         val polled = CountDownLatch(2)
+        val read = CountDownLatch(2)
         val runtime =
             runtime(
                 file = {
@@ -82,10 +85,14 @@ class BugRuntimeTest {
                     polled.countDown()
                     error("report text")
                 },
+                read = {
+                    read.countDown()
+                    error("report text")
+                },
             )
 
         runtime.start()
-        for (latch in listOf(filed, triaged, polled)) assertTrue(latch.awaitShortly())
+        for (latch in listOf(filed, triaged, polled, read)) assertTrue(latch.awaitShortly())
         runtime.stop()
 
         val messages = logs.list.map { it.formattedMessage }

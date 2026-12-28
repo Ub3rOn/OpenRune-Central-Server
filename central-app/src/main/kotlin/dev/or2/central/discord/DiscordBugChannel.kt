@@ -176,7 +176,7 @@ class DiscordBugChannel(
         }
     }
 
-    override fun send(sourceId: String, text: String): Boolean {
+    override fun send(sourceId: String, text: String, messageId: Int): Boolean {
         val forum = checkNotNull(forum) { "Discord bot is not logged in" }
         if (!forum.connected) throw BugForumUnavailable("Discord bot is not connected")
         val post = find(forum, sourceId.toLong()) ?: return false

@@ -149,7 +149,7 @@ class QwenTriager internal constructor(
 
     private companion object {
         const val TITLE_LIMIT = 80
-        const val SUMMARY_LIMIT = 600
+        const val SUMMARY_LIMIT = 1000
         val WHITESPACE = Regex("(?U)\\s+")
         val SYSTEM_PROMPT =
             """
@@ -164,7 +164,8 @@ class QwenTriager internal constructor(
             - high: a feature cannot be used.
             - normal: a feature works wrongly.
             - low: text or looks.
-            Write a short, factual English title (max 80 characters) and an English summary (max 600 characters), whatever language the report is in. Do not add facts.
+            Write a short, factual English title (max 80 characters) and an English summary (max 1000 characters), whatever language the report is in. Do not add facts.
+            The report may end with later messages of the reporter. Work them into the summary, so that it reads as one clear story: what goes wrong, where, how to get there and what should happen instead. Leave out what the report does not say, and small talk.
             List the numbers of open issues that describe the same bug, or an empty list.
             List in missing the words where, steps or result for what a developer needs to start and the report does not say, most important first:
             - where: the place, NPC, item, page or screen.

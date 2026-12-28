@@ -71,6 +71,8 @@ internal fun parseDiscordSettingsFile(path: Path): DiscordSettingsFile {
                 modelUrl = flat.stringValue("bugs.model-url"),
                 modelName = flat.stringValue("bugs.model-name"),
                 modelKey = flat.stringValue("bugs.model-key"),
+                forumUrl = flat.stringValue("bugs.forum-url"),
+                forumSecret = flat.stringValue("bugs.forum-secret"),
             ),
         hasBugsSection = (raw as? Map<*, *>)?.containsKey("bugs") == true,
     )

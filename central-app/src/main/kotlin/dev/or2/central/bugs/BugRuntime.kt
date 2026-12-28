@@ -11,29 +11,35 @@ class BugRuntime internal constructor(
     private val fileAndSend: () -> Unit,
     private val triagePending: () -> Unit,
     private val pollIssues: () -> Unit,
+    private val readForum: (() -> Unit)?,
     private val workEvery: Duration,
     private val pollEvery: Duration,
+    private val readEvery: Duration,
 ) {
-    constructor(service: BugService) : this(
+    constructor(service: BugService, forum: ForumBugs? = null) : this(
         service::fileAndSend,
         service::triagePending,
         service::pollIssues,
+        forum?.let { it::poll },
         workEvery = Duration.ofSeconds(15),
         pollEvery = Duration.ofMinutes(2),
+        readEvery = Duration.ofMinutes(1),
     )
 
     private val log = LoggerFactory.getLogger(BugRuntime::class.java)
     private val filing = executor("bug-filing")
     private val triage = executor("bug-triage")
+    private val forum = executor("bug-forum")
 
     fun start() {
         filing.repeat("Filing", workEvery, fileAndSend)
         triage.repeat("Triage", workEvery, triagePending)
         triage.repeat("Polling", pollEvery, pollIssues)
+        readForum?.let { forum.repeat("Reading the forum", readEvery, it) }
     }
 
     fun stop() {
-        val executors = listOf(filing, triage)
+        val executors = listOf(forum, filing, triage)
         executors.forEach { it.shutdownNow() }
         val deadline = System.nanoTime() + STOP_WAIT.toNanos()
         executors.forEach { it.awaitTermination(deadline - System.nanoTime(), TimeUnit.NANOSECONDS) }

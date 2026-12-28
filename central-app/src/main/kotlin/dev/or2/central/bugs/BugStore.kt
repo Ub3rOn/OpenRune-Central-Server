@@ -111,8 +111,12 @@ class BugStore(private val dataSource: DataSource) {
         }
     }
 
-    fun followUps(reportId: Int): List<String> =
-        dataSource.inTransaction { conn -> conn.queryList("follow_up_bodies", reportId) { it.getString(1) } }
+    fun followUps(reportId: Int): List<FollowUp> =
+        dataSource.inTransaction { conn ->
+            conn.queryList("follow_ups", reportId) {
+                FollowUp(it.getInt("id"), it.getString("body"), it.getInt("attachments"))
+            }
+        }
 
     /** Leaves out a message while an earlier one of the same report to the same target is still waiting. */
     fun nextMessage(now: Instant, maxAttempts: Int): BugMessage? =

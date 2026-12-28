@@ -8,8 +8,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.slf4j.LoggerFactory
 
 interface BugReplies {
-    /** Returns false when the post is gone. */
-    fun send(sourceId: String, text: String): Boolean
+    /** Returns false when the post is gone. A retry has the same [messageId]. */
+    fun send(sourceId: String, text: String, messageId: Int): Boolean
 }
 
 /**
@@ -24,6 +24,8 @@ class BugService(
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(BugService::class.java)
+    /** Filing and triage both rewrite issues, each on its own thread. */
+    private val issueLock = Any()
     private val fullPoll = AtomicBoolean(true)
     @Volatile private var lastPoll = Instant.EPOCH
 
@@ -103,6 +105,11 @@ class BugService(
         if (!before.awaitsTriage()) return finishTriage(stored, before)
         val triage = if (stored.invalidTriages < MAX_INVALID_TRIAGES) ask(stored, number, triager) else null
         if (triage == null && stored.answerTriaged) return finishTriage(stored, before)
+        synchronized(issueLock) { applyTriage(stored, triage) }
+    }
+
+    private fun applyTriage(stored: StoredReport, triage: Triage?) {
+        val number = checkNotNull(stored.issueNumber)
         val issue = tracker.get(number)
         if (!issue.awaitsTriage()) return finishTriage(stored, issue)
         val part = triage?.part ?: BugPart.UNKNOWN
@@ -111,7 +118,7 @@ class BugService(
         tracker.update(
             number,
             triage?.title ?: stored.report.title,
-            if (triage == null) issue.body else BugIssueText.body(stored.report, triage),
+            if (triage == null) issue.body else BugIssueText.withTriage(issue.body, triage),
             issue.labels - TRIAGE_LABELS + part.label + severity.label +
                 listOfNotNull(NEEDS_INFO.takeIf { question != null }),
         )
@@ -143,7 +150,7 @@ class BugService(
 
     /** Returns null after the last allowed invalid answer. */
     private fun ask(stored: StoredReport, number: Int, triager: BugTriager): Triage? {
-        val text = (listOf(stored.report.body) + store.followUps(stored.id)).joinToString("\n\n")
+        val text = (listOf(stored.report.body) + store.followUps(stored.id).map { it.text }).joinToString("\n\n")
         val open = tracker.open(MAX_OPEN_ISSUES + 1).filter { it.number != number }.take(MAX_OPEN_ISSUES)
         try {
             return triager.triage(stored.report.title, text, open)
@@ -186,12 +193,25 @@ class BugService(
 
     private fun send(message: BugMessage) {
         if (message.toIssue) {
-            tracker.comment(message.issueNumber, BugIssueText.comment(message.body, message.attachments))
+            synchronized(issueLock) { addToIssue(message) }
             return
         }
         val target = checkNotNull(replies[message.source]) { "No replies for this source" }
-        if (!target.send(message.sourceId, message.body)) {
+        if (!target.send(message.sourceId, message.body, message.id)) {
             log.info("Message {} of bug report {} dropped: the post is gone", message.id, message.reportId)
+        }
+    }
+
+    /** A closed issue gets a comment, so that the owner notices it. */
+    private fun addToIssue(message: BugMessage) {
+        val issue = tracker.get(message.issueNumber)
+        val body =
+            if (issue.closed) null
+            else BugIssueText.withFollowUp(issue.body, FollowUp(message.id, message.body, message.attachments))
+        when (body) {
+            null -> tracker.comment(issue.number, BugIssueText.comment(message.body, message.attachments))
+            issue.body -> Unit
+            else -> tracker.update(issue.number, issue.title, body, issue.labels)
         }
     }
 
