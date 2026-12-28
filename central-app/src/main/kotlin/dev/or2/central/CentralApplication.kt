@@ -137,6 +137,7 @@ object CentralApplication {
         val shutdown: () -> Unit = {
             if (shutdownOnce.compareAndSet(false, true)) {
                 runCatching { koin.get<SocialGraphPersistence>().flush() }
+                runCatching { koin.get<DiscordRuntime.Components>().bugRuntime?.stop() }
                 runCatching { koin.get<DiscordRuntime.Components>().botService.stop() }
                 koin.get<PgNotifyService>().stop()
                 koin.get<WorldLinkServer>().stop()
@@ -149,6 +150,7 @@ object CentralApplication {
             koin.get<SessionReaper>().start()
             koin.get<WorldLinkServer>().start()
             koin.get<PgNotifyService>().start()
+            runCatching { koin.get<DiscordRuntime.Components>().bugRuntime?.start() }
             runCatching { koin.get<DiscordRuntime.Components>().botService.start() }
             runCatching { worldListCache.rebuild() }
             runCatching { javConfigCache.refresh() }
@@ -324,6 +326,7 @@ object CentralApplication {
                 val koin = getKoin()
                 DiscordRuntime.create(
                     config = get(),
+                    dataSource = get(),
                     sessionRepository = get(),
                     roleSyncService = { koin.get<RoleSyncService>() },
                 )

@@ -15,19 +15,37 @@ internal data class DiscordSettingsFile(
     val botToken: String = "",
     val guildId: Long = 0L,
     val bugs: BugTrackerConfig = BugTrackerConfig(),
+    val hasBugsSection: Boolean = false,
 ) {
+    /** The missing or invalid keys the bug tracker needs, empty without a bugs section. */
+    fun invalidBugKeys(): List<String> = buildList {
+        if (!hasBugsSection) return@buildList
+        if (botToken.isBlank()) add("bot-token")
+        if (guildId == 0L) add("guild-id")
+        bugs.invalidKeys().mapTo(this) { "bugs.$it" }
+    }
+
     override fun toString(): String = "DiscordSettingsFile(guildId=$guildId)"
 }
 
 internal fun loadDiscordSettingsFile(): DiscordSettingsFile {
     val path = resolveDiscordSettingsPath() ?: return DiscordSettingsFile()
-    return runCatching { parseDiscordSettingsFile(path) }
-        .onSuccess { log.info("Loaded Discord settings from {}", path.toAbsolutePath().normalize()) }
+    return loadDiscordSettingsFile(path)
+}
+
+internal fun loadDiscordSettingsFile(path: Path): DiscordSettingsFile =
+    runCatching { parseDiscordSettingsFile(path) }
+        .onSuccess { settings ->
+            log.info("Loaded Discord settings from {}", path.toAbsolutePath().normalize())
+            val invalid = settings.invalidBugKeys()
+            if (invalid.isNotEmpty()) {
+                log.warn("Bug tracker settings incomplete, missing or invalid: {}", invalid.joinToString())
+            }
+        }
         .getOrElse { error ->
             log.warn("Failed to load {}: {}", path.toAbsolutePath().normalize(), describeLoadFailure(error))
             DiscordSettingsFile()
         }
-}
 
 /** YAML error messages quote the offending line, which can hold a token. */
 internal fun describeLoadFailure(error: Throwable): String {
@@ -54,6 +72,7 @@ internal fun parseDiscordSettingsFile(path: Path): DiscordSettingsFile {
                 modelName = flat.stringValue("bugs.model-name"),
                 modelKey = flat.stringValue("bugs.model-key"),
             ),
+        hasBugsSection = (raw as? Map<*, *>)?.containsKey("bugs") == true,
     )
 }
 

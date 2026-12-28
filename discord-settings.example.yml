@@ -1,11 +1,13 @@
-# Discord bot for roles, nicknames and online-player status.
-# Disabled when bot-token is empty (default).
+# Discord bot for roles, nicknames and online-player status, and the bug tracker (see below).
+# All of it, the bug tracker included, is disabled when bot-token is empty (default).
 
 # bot-token: ""
 # guild-id: 0
 
 # Bug tracker: posts in one channel become GitHub issues. Needs channel-id, github-repo
-# (owner/name) and github-token. Without model-url and model-name there is no triage.
+# (owner/name) and github-token, besides bot-token and guild-id above, and the Message Content
+# Intent switched on for the bot in the Discord Developer Portal. Without model-url and
+# model-name there is no triage.
 
 # bugs:
 #   channel-id: 0

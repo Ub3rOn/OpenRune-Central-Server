@@ -1,5 +1,9 @@
 package dev.or2.central.config
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
@@ -7,6 +11,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.slf4j.LoggerFactory
 
 class BugTrackerConfigTest {
     @TempDir lateinit var dir: Path
@@ -93,5 +98,63 @@ class BugTrackerConfigTest {
 
         assertFalse("tok-1" in description, description)
         assertTrue("line" in description, description)
+    }
+
+    private fun warningsFor(yaml: String): List<String> {
+        val path = dir.resolve(DISCORD_SETTINGS_FILE_NAME)
+        path.writeText(yaml)
+        val logger = LoggerFactory.getLogger("dev.or2.central.config.discord") as Logger
+        val logs = ListAppender<ILoggingEvent>().apply { start() }
+        logger.isAdditive = false
+        logger.addAppender(logs)
+        try {
+            loadDiscordSettingsFile(path)
+        } finally {
+            logger.detachAppender(logs)
+            logger.isAdditive = true
+        }
+        return logs.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
+    }
+
+    private val botSettings = "bot-token: \"bot-1\"\nguild-id: 42\n"
+
+    @Test
+    fun `an incomplete bugs section names the keys but no values`() {
+        val yaml =
+            """
+            bot-token: ""
+            bugs:
+              channel-id: "my-channel"
+              github-repo: "just-a-name"
+              model-url: "http://model.example/v1"
+            """.trimIndent()
+
+        val warning = warningsFor(yaml).single()
+
+        assertTrue(
+            warning.endsWith(
+                "bot-token, guild-id, bugs.channel-id, bugs.github-repo, bugs.github-token, bugs.model-name",
+            ),
+            warning,
+        )
+        for (value in listOf("my-channel", "just-a-name", "model.example")) assertFalse(value in warning, warning)
+    }
+
+    @Test
+    fun `an empty bugs section is incomplete`() {
+        assertTrue(
+            warningsFor("${botSettings}bugs:\n").single()
+                .endsWith("bugs.channel-id, bugs.github-repo, bugs.github-token"),
+        )
+        assertTrue("bugs.model-url" in warningsFor("$botSettings$bugsSection".replace("  model-url", "  other")).single())
+    }
+
+    @Test
+    fun `a complete or missing bugs section logs no warning`() {
+        assertEquals(emptyList(), warningsFor(botSettings))
+        assertEquals(emptyList(), warningsFor("guild-id: 0\n"))
+        assertEquals(emptyList(), warningsFor("$botSettings$bugsSection"))
+        val withoutModel = bugsSection.lines().filterNot { "model" in it }.joinToString("\n")
+        assertEquals(emptyList(), warningsFor("$botSettings$withoutModel"))
     }
 }
