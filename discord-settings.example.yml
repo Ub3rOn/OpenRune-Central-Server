@@ -13,6 +13,7 @@
 #   channel-id: 0
 #   github-repo: ""
 #   github-token: ""
+#   # Base URL up to and including /v1, for example http://host:port/inference/v1; the bot adds /chat/completions.
 #   model-url: ""
 #   model-name: ""
 #   model-key: ""

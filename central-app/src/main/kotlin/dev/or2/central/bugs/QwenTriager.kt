@@ -121,13 +121,14 @@ class QwenTriager internal constructor(
         )
     }
 
-    /** Models often wrap the object in a code fence or add a remark around it. */
+    /** Models often wrap the object in a code fence or add reasoning or a remark around it. */
     private fun jsonIn(content: String): JsonObject? {
-        val start = content.indexOf('{')
-        val end = content.lastIndexOf('}')
+        val answer = content.substringAfterLast("</think>")
+        val start = answer.indexOf('{')
+        val end = answer.lastIndexOf('}')
         if (start < 0 || end < start) return null
         val element: JsonElement? =
-            runCatching { Json.parseToJsonElement(content.substring(start, end + 1)) }.getOrNull()
+            runCatching { Json.parseToJsonElement(answer.substring(start, end + 1)) }.getOrNull()
         return element as? JsonObject
     }
 

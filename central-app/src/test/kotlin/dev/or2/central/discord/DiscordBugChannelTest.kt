@@ -183,6 +183,31 @@ class DiscordBugChannelTest {
     }
 
     @Test
+    fun `a bug tracker that cannot be built leaves the bot without it`() {
+        val runtimeLogger = LoggerFactory.getLogger(DiscordRuntime::class.java) as Logger
+        val warnings = ListAppender<ILoggingEvent>().apply { start() }
+        runtimeLogger.addAppender(warnings)
+        try {
+            val components =
+                DiscordRuntime.create(
+                    DiscordRuntimeConfig("bot-1", GUILD, BugTrackerConfig(FORUM, "owner/repo", "tok-1")),
+                    AdminTestDb.dataSource,
+                    SessionRepository(AdminTestDb.dataSource),
+                    newBugService = { _, _, _ -> throw IllegalStateException("secret-detail") },
+                ) { error("not needed") }
+
+            assertNull(components.bugRuntime)
+            assertEquals(setOf(GatewayIntent.GUILD_MEMBERS), components.botService.intents)
+        } finally {
+            runtimeLogger.detachAppender(warnings)
+        }
+        val warning = warnings.list.single()
+        assertEquals(Level.WARN, warning.level)
+        assertEquals("Bug tracker not started: IllegalStateException", warning.formattedMessage)
+        assertNull(warning.throwableProxy)
+    }
+
+    @Test
     fun `only a complete model configuration gives a triager`() {
         assertNull(DiscordRuntime.createTriager(BugTrackerConfig(FORUM, "owner/repo", "tok-1")))
         assertNull(DiscordRuntime.createTriager(BugTrackerConfig(modelUrl = "http://127.0.0.1:1")))

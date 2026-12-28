@@ -144,22 +144,22 @@ class BugService(
                 !issue.closed -> "open" to "Bug #$number has been reopened."
                 DUPLICATE in issue.labels || issue.stateReason == DUPLICATE ->
                     "duplicate" to "Bug #$number was already reported and is being tracked."
-                issue.stateReason == "completed" -> "fixed" to "Bug #$number is fixed. Thanks for reporting!"
+                issue.stateReason == "completed" ->
+                    "fixed" to "Bug #$number is fixed. Thanks for reporting! Still happening? Please make a new post."
                 else -> "closed" to "Bug #$number was reviewed and closed."
             }
         store.setState(number, state, text, clock.instant())
     }
 
     private fun sendNext(): Boolean {
-        val message = store.nextMessage(clock.instant(), MAX_COMMENT_ATTEMPTS, MAX_REPLY_ATTEMPTS) ?: return false
-        val maxAttempts = if (message.toIssue) MAX_COMMENT_ATTEMPTS else MAX_REPLY_ATTEMPTS
+        val message = store.nextMessage(clock.instant(), MAX_MESSAGE_ATTEMPTS) ?: return false
         val attempts = message.attempts + 1
         store.retryMessageAt(message.id, attempts, retryTime(attempts))
         try {
             send(message)
             store.setMessageDone(message.id, clock.instant())
         } catch (e: Exception) {
-            val outcome = if (attempts < maxAttempts) "failed" else "given up"
+            val outcome = if (attempts < MAX_MESSAGE_ATTEMPTS) "failed" else "given up"
             log.warn("Message {} of bug report {} {}: {}", message.id, message.reportId, outcome, describe(e))
             restoreInterrupt(e)
             store.retryMessageAt(message.id, attempts, retryTime(attempts))
@@ -234,8 +234,7 @@ class BugService(
         const val MAX_FOLLOW_UPS = 20
         const val MAX_OPEN_ISSUES = 50
         const val MAX_INVALID_TRIAGES = 3
-        const val MAX_REPLY_ATTEMPTS = 20
-        const val MAX_COMMENT_ATTEMPTS = 200
+        const val MAX_MESSAGE_ATTEMPTS = 200
         val REPORTER_WINDOW: Duration = Duration.ofHours(1)
         val FIRST_LOOKBACK: Duration = Duration.ofDays(30)
         val LOOKBACK: Duration = Duration.ofMinutes(5)

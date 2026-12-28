@@ -11,12 +11,17 @@ import dev.or2.central.config.DiscordRuntimeConfig
 import dev.or2.central.db.repositories.SessionRepository
 import dev.or2.central.roles.RoleSyncService
 import javax.sql.DataSource
+import org.slf4j.LoggerFactory
 
 object DiscordRuntime {
+    private val log = LoggerFactory.getLogger(DiscordRuntime::class.java)
+
     fun create(
         config: DiscordRuntimeConfig,
         dataSource: DataSource,
         sessionRepository: SessionRepository,
+        newBugService: (DiscordRuntimeConfig, DataSource, DiscordBugChannel) -> BugService =
+            ::createBugService,
         // Resolved on use: the service needs [Components.roleSync] to be built first.
         roleSyncService: () -> RoleSyncService,
     ): Components {
@@ -27,29 +32,45 @@ object DiscordRuntime {
                 onJoin = { roleSyncService().reapplyForDiscordUser(it) },
                 onNicknameChanged = { roleSyncService().reapplyForDiscordUser(it) },
             )
-        lateinit var bugService: BugService
-        val bugChannel =
+        val bugTracker =
             if (config.enabled && config.bugs.enabled) {
-                DiscordBugChannel(config.guildId, config.bugs.channelId) { bugService }
+                createBugTracker(config, dataSource, newBugService)
             } else {
                 null
             }
-        if (bugChannel != null) bugService = createBugService(config, dataSource, bugChannel)
         val botService =
             DiscordBotService(
                 config = config,
                 sessionRepository = sessionRepository,
                 guildMembers = guildMembers,
                 roleSync = roleSync,
-                bugChannel = bugChannel,
+                bugChannel = bugTracker?.channel,
                 onReady = { roleSyncService().reapplyAll() },
             )
         return Components(
             botService = botService,
             roleSync = roleSync,
-            bugRuntime = bugChannel?.let { BugRuntime(bugService) },
+            bugRuntime = bugTracker?.runtime,
         )
     }
+
+    private class Tracker(val channel: DiscordBugChannel, val runtime: BugRuntime)
+
+    /** The bug tracker is optional, so a failure here must not stop Central. */
+    private fun createBugTracker(
+        config: DiscordRuntimeConfig,
+        dataSource: DataSource,
+        newBugService: (DiscordRuntimeConfig, DataSource, DiscordBugChannel) -> BugService,
+    ): Tracker? =
+        try {
+            lateinit var service: BugService
+            val channel = DiscordBugChannel(config.guildId, config.bugs.channelId) { service }
+            service = newBugService(config, dataSource, channel)
+            Tracker(channel, BugRuntime(service))
+        } catch (e: Exception) {
+            log.warn("Bug tracker not started: {}", e.javaClass.simpleName)
+            null
+        }
 
     private fun createBugService(
         config: DiscordRuntimeConfig,

@@ -105,7 +105,7 @@ class BugServiceTest {
         service.fileAndSend()
 
         assertEquals(
-            listOf("Thanks! Noted as bug #1.", "Bug #1 is fixed. Thanks for reporting!"),
+            listOf("Thanks! Noted as bug #1.", "Bug #1 is fixed. Thanks for reporting! Still happening? Please make a new post."),
             replies.texts(),
         )
     }
@@ -400,7 +400,7 @@ class BugServiceTest {
 
         assertEquals(emptyList(), poll())
         tracker.close(1, "completed")
-        assertEquals(listOf("Bug #1 is fixed. Thanks for reporting!"), poll())
+        assertEquals(listOf("Bug #1 is fixed. Thanks for reporting! Still happening? Please make a new post."), poll())
         tracker.reopen(1)
         assertEquals(reopened, poll())
         tracker.close(1, "not_planned")
@@ -533,15 +533,15 @@ class BugServiceTest {
     }
 
     @Test
-    fun `message is given up after twenty failed attempts`() {
+    fun `reply is given up after two hundred failed attempts`() {
         replies.failing += "1"
         service.submit(report("1"))
         service.submit(report("2"))
-        repeat(20) {
+        repeat(200) {
             service.fileAndSend()
             clock.advance(minutes = 60)
         }
-        assertEquals(20, replies.attempts.count { it == "1" })
+        assertEquals(200, replies.attempts.count { it == "1" })
         assertEquals(listOf("2"), replies.sent.map { it.first })
 
         replies.failing.clear()
@@ -563,12 +563,12 @@ class BugServiceTest {
         service.pollIssues()
         replies.failing.clear()
         service.fileAndSend()
-        assertEquals(listOf("2" to "Bug #2 is fixed. Thanks for reporting!"), replies.sent)
+        assertEquals(listOf("2" to "Bug #2 is fixed. Thanks for reporting! Still happening? Please make a new post."), replies.sent)
 
         clock.advance(minutes = 1)
         service.fileAndSend()
         assertEquals(
-            listOf("Bug #1 is fixed. Thanks for reporting!", "Bug #1 has been reopened."),
+            listOf("Bug #1 is fixed. Thanks for reporting! Still happening? Please make a new post.", "Bug #1 has been reopened."),
             replies.texts().drop(1),
         )
     }
@@ -577,7 +577,7 @@ class BugServiceTest {
     fun `given up reply does not block the next one`() {
         replies.failing += "1"
         service.submit(report("1"))
-        repeat(20) {
+        repeat(200) {
             service.fileAndSend()
             clock.advance(minutes = 60)
         }
@@ -585,7 +585,7 @@ class BugServiceTest {
         tracker.close(1, "completed")
         service.pollIssues()
         service.fileAndSend()
-        assertEquals(listOf("Bug #1 is fixed. Thanks for reporting!"), replies.texts())
+        assertEquals(listOf("Bug #1 is fixed. Thanks for reporting! Still happening? Please make a new post."), replies.texts())
     }
 
     @Test

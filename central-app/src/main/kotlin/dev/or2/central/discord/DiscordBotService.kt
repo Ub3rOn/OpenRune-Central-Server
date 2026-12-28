@@ -31,6 +31,7 @@ class DiscordBotService(
 ) {
     private val log = LoggerFactory.getLogger(DiscordBotService::class.java)
     private var jda: JDA? = null
+    internal val intents = botIntents(if (bugChannel != null) config.bugs else BugTrackerConfig())
     private val statusExecutor =
         Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "discord-bot-status").apply { isDaemon = true }
@@ -75,7 +76,7 @@ class DiscordBotService(
     private fun logIn(): JDA {
         val builder =
             JDABuilder
-                .createDefault(config.botToken, botIntents(config.bugs))
+                .createDefault(config.botToken, intents)
                 .disableCache(
                     CacheFlag.VOICE_STATE,
                     CacheFlag.EMOJI,

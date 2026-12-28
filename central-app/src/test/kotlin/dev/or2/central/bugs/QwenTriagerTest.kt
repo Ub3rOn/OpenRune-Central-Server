@@ -64,6 +64,14 @@ class QwenTriagerTest {
     }
 
     @Test
+    fun `reasoning before the answer is skipped`() {
+        val thinking = "Is it {game} or {website}? } {"
+
+        assertEquals(expected, triage("<think>$thinking</think>\n${answer()}"))
+        assertEquals(expected, triage("$thinking</think>\n```json\n${answer()}\n```"))
+    }
+
+    @Test
     fun `refuses answers that do not fit`() {
         val answers =
             listOf(
