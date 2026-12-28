@@ -99,29 +99,46 @@ class BugService(
 
     private fun triage(stored: StoredReport, triager: BugTriager) {
         val number = checkNotNull(stored.issueNumber)
-        if (!tracker.get(number).awaitsTriage()) {
-            store.setTriaged(stored.id, null, clock.instant())
-            return
-        }
+        val before = tracker.get(number)
+        if (!before.awaitsTriage()) return finishTriage(stored, before)
         val triage = if (stored.invalidTriages < MAX_INVALID_TRIAGES) ask(stored, number, triager) else null
-        if (triage == null && stored.answerTriaged) {
-            store.setTriaged(stored.id, null, clock.instant())
-            return
-        }
+        if (triage == null && stored.answerTriaged) return finishTriage(stored, before)
         val issue = tracker.get(number)
-        if (!issue.awaitsTriage()) {
-            store.setTriaged(stored.id, null, clock.instant())
-            return
-        }
+        if (!issue.awaitsTriage()) return finishTriage(stored, issue)
         val part = triage?.part ?: BugPart.UNKNOWN
         val severity = triage?.severity ?: BugSeverity.NORMAL
+        val question = nextQuestion(stored.asked, part, triage?.missing.orEmpty())
         tracker.update(
             number,
             triage?.title ?: stored.report.title,
             if (triage == null) issue.body else BugIssueText.body(stored.report, triage),
-            issue.labels - TRIAGE_LABELS + part.label + severity.label,
+            issue.labels - TRIAGE_LABELS + part.label + severity.label +
+                listOfNotNull(NEEDS_INFO.takeIf { question != null }),
         )
-        store.setTriaged(stored.id, QUESTION.takeIf { part == BugPart.UNKNOWN }, clock.instant())
+        finishTriage(stored, issue, part, question)
+    }
+
+    private fun nextQuestion(asked: Set<BugQuestion>, part: BugPart, missing: List<BugQuestion>): BugQuestion? {
+        if (asked.size >= MAX_QUESTIONS) return null
+        val unclearPart = if (part == BugPart.UNKNOWN) listOf(BugQuestion.PART, BugQuestion.PLACE) else emptyList()
+        return (unclearPart + (missing - BugQuestion.PART)).firstOrNull { it !in asked }
+    }
+
+    private fun finishTriage(
+        stored: StoredReport,
+        issue: BugIssue,
+        part: BugPart = BugPart.UNKNOWN,
+        question: BugQuestion? = null,
+    ) {
+        val number = issue.number
+        val confirmation =
+            when {
+                !stored.answerTriaged || issue.closed -> null
+                part == BugPart.UNKNOWN -> "Thanks, noted! I added it to bug #$number."
+                else -> "Thanks, noted! Bug #$number is now filed under: ${part.label}."
+            }
+        val reply = listOfNotNull(confirmation, question?.text).joinToString("\n").ifEmpty { null }
+        store.setTriaged(stored.id, question, reply, clock.instant())
     }
 
     /** Returns null after the last allowed invalid answer. */
@@ -223,14 +240,15 @@ class BugService(
         if (e is InterruptedException) Thread.currentThread().interrupt()
     }
 
-    private fun BugIssue.awaitsTriage() = !closed && (NEEDS_TRIAGE in labels || BugPart.UNKNOWN.label in labels)
+    private fun BugIssue.awaitsTriage() =
+        !closed && listOf(NEEDS_TRIAGE, NEEDS_INFO, BugPart.UNKNOWN.label).any { it in labels }
 
     private companion object {
         const val NEEDS_TRIAGE = "needs triage"
+        const val NEEDS_INFO = "needs info"
         const val DUPLICATE = "duplicate"
-        const val QUESTION =
-            "Does this happen in the game, on the website or in the launcher, and what exactly goes wrong?"
-        const val MAX_ISSUES_PER_WINDOW = 5
+        const val MAX_QUESTIONS = 3
+        const val MAX_ISSUES_PER_WINDOW = 20
         const val MAX_FOLLOW_UPS = 20
         const val MAX_OPEN_ISSUES = 50
         const val MAX_INVALID_TRIAGES = 3
@@ -239,6 +257,6 @@ class BugService(
         val FIRST_LOOKBACK: Duration = Duration.ofDays(30)
         val LOOKBACK: Duration = Duration.ofMinutes(5)
         val TRIAGE_LABELS =
-            BugPart.entries.map { it.label }.toSet() + BugSeverity.entries.map { it.label } + NEEDS_TRIAGE
+            BugPart.entries.map { it.label }.toSet() + BugSeverity.entries.map { it.label } + NEEDS_TRIAGE + NEEDS_INFO
     }
 }

@@ -1,1 +1,1 @@
-UPDATE bug_reports SET question_asked = TRUE WHERE id = ? AND NOT question_asked
+UPDATE bug_reports SET question_asked = TRUE, asked = concat_ws(',', NULLIF(asked, ''), ?) WHERE id = ?

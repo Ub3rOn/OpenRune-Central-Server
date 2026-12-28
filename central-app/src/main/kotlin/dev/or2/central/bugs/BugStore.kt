@@ -15,6 +15,7 @@ class StoredReport(
     val attempts: Int,
     val invalidTriages: Int,
     val answerTriaged: Boolean,
+    val asked: Set<BugQuestion>,
 )
 
 class BugMessage(
@@ -71,13 +72,12 @@ class BugStore(private val dataSource: DataSource) {
         dataSource.inTransaction { conn -> conn.update("report_count_invalid_triage", id) }
     }
 
-    /** Queues [question] unless this report was already asked one. */
-    fun setTriaged(id: Int, question: String?, now: Instant) {
+    /** After [question] the next message of the reporter counts as an answer and starts a new triage. */
+    fun setTriaged(id: Int, question: BugQuestion?, reply: String?, now: Instant) {
         dataSource.inTransaction { conn ->
             conn.update("report_set_triaged", id)
-            if (question != null && conn.update("report_set_question_asked", id) == 1) {
-                conn.addReply(id, question, now)
-            }
+            if (question != null) conn.update("report_set_question_asked", question.key, id)
+            if (reply != null) conn.addReply(id, reply, now)
         }
     }
 
@@ -162,6 +162,9 @@ class BugStore(private val dataSource: DataSource) {
             attempts = getInt("attempts"),
             invalidTriages = getInt("invalid_triages"),
             answerTriaged = getBoolean("answer_triaged"),
+            asked = getString("asked").split(',').mapNotNullTo(mutableSetOf()) { key ->
+                BugQuestion.entries.find { it.key == key }
+            },
         )
 }
 

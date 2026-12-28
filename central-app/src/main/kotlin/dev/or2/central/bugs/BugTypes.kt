@@ -26,12 +26,21 @@ enum class BugSeverity(val label: String) {
     LOW("severity: low"),
 }
 
+/** The bot only posts these fixed texts; the model picks which one, by [key]. */
+enum class BugQuestion(val key: String, val text: String) {
+    PART("part", "Does this happen in the game, on the website or in the launcher, and what exactly goes wrong?"),
+    PLACE("where", "Where exactly does it happen? For example the place in the game or the page on the website."),
+    STEPS("steps", "What did you do right before it happened?"),
+    RESULT("result", "What happened, and what did you expect to happen instead?"),
+}
+
 data class Triage(
     val part: BugPart,
     val severity: BugSeverity,
     val title: String,
     val summary: String,
     val duplicates: List<Int>,
+    val missing: List<BugQuestion> = emptyList(),
 )
 
 data class BugIssue(

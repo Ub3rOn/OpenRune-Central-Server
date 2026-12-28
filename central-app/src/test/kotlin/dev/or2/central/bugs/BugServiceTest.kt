@@ -22,6 +22,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.slf4j.LoggerFactory
 
+private const val PLACE_QUESTION =
+    "Where exactly does it happen? For example the place in the game or the page on the website."
 private const val QUESTION =
     "Does this happen in the game, on the website or in the launcher, and what exactly goes wrong?"
 
@@ -174,20 +176,20 @@ class BugServiceTest {
     }
 
     @Test
-    fun `sixth report within an hour waits`() {
-        repeat(6) { service.submit(report("a$it")) }
+    fun `report above the hourly limit waits`() {
+        repeat(21) { service.submit(report("a$it")) }
         service.submit(report("b", reporterId = "other"))
         service.fileAndSend()
-        assertEquals(listOf("a0", "a1", "a2", "a3", "a4", "b").map { "Title $it" }, tracker.created.map { it.title })
+        assertEquals((List(20) { "a$it" } + "b").map { "Title $it" }, tracker.created.map { it.title })
 
         clock.advance(minutes = 59)
         service.fileAndSend()
-        assertEquals(6, tracker.created.size)
+        assertEquals(21, tracker.created.size)
 
         clock.advance(minutes = 1)
         service.fileAndSend()
-        assertEquals("Title a5", tracker.created.last().title)
-        assertEquals(7, tracker.created.size)
+        assertEquals("Title a20", tracker.created.last().title)
+        assertEquals(22, tracker.created.size)
     }
 
     @Test
@@ -240,7 +242,7 @@ class BugServiceTest {
         clock.advance(minutes = 2)
         service.triagePending()
         assertEquals("Title 1", tracker.get(1).title)
-        assertEquals(setOf("unknown", "severity: normal", "source: discord"), tracker.get(1).labels)
+        assertEquals(setOf("unknown", "severity: normal", "needs info", "source: discord"), tracker.get(1).labels)
 
         clock.advance(minutes = 60)
         service.triagePending()
@@ -315,7 +317,7 @@ class BugServiceTest {
     }
 
     @Test
-    fun `unknown asks once and the answer triages again`() {
+    fun `unknown asks for the part, then the place, and each answer triages again`() {
         file("1")
         triager.answer = { gameTriage().copy(part = BugPart.UNKNOWN) }
         service.triagePending()
@@ -330,8 +332,96 @@ class BugServiceTest {
         followUp("m2", "Really")
         newService().triagePending()
         service.fileAndSend()
-        assertEquals(2, triager.texts.size)
-        assertEquals(1, replies.texts().count { it == QUESTION })
+        assertEquals(3, triager.texts.size)
+        assertEquals(
+            listOf(
+                "Thanks! Noted as bug #1.",
+                QUESTION,
+                "Thanks, noted! I added it to bug #1.\n$PLACE_QUESTION",
+                "Thanks, noted! I added it to bug #1.",
+            ),
+            replies.texts(),
+        )
+
+        followUp("m3", "Anyone?")
+        service.triagePending()
+        assertEquals(3, triager.texts.size)
+    }
+
+    @Test
+    fun `a known part with gaps asks at most three different questions`() {
+        file("1")
+        triager.answer = { gameTriage().copy(missing = BugQuestion.entries.reversed()) }
+        repeat(5) {
+            service.triagePending()
+            service.fileAndSend()
+            followUp("m$it", "Answer $it")
+        }
+
+        val noted = "Thanks, noted! Bug #1 is now filed under: game."
+        assertEquals(
+            listOf(
+                "Thanks! Noted as bug #1.",
+                BugQuestion.RESULT.text,
+                "$noted\n${BugQuestion.STEPS.text}",
+                "$noted\n${BugQuestion.PLACE.text}",
+                noted,
+            ),
+            replies.texts(),
+        )
+        assertEquals(4, triager.texts.size)
+        assertEquals(setOf("game", "severity: normal", "source: discord"), tracker.get(1).labels)
+    }
+
+    @Test
+    fun `needs info stays on while the bot waits for the reporter`() {
+        file("1")
+        triager.answer = { gameTriage().copy(missing = listOf(BugQuestion.STEPS)) }
+        service.triagePending()
+        assertTrue("needs info" in tracker.get(1).labels)
+
+        tracker.edit(1) { it.copy(labels = setOf("website")) }
+        followUp("m1", "I clicked it")
+        service.triagePending()
+        assertEquals(1, triager.texts.size)
+        assertEquals(setOf("website"), tracker.get(1).labels)
+    }
+
+    @Test
+    fun `an answer that settles the part is confirmed once with that part`() {
+        file("1")
+        triager.answer = { gameTriage().copy(part = BugPart.UNKNOWN) }
+        service.triagePending()
+        followUp("m1", "On the website")
+        triager.answer = { throw TriagerUnavailable("Model request failed") }
+        service.triagePending()
+        service.fileAndSend()
+        assertEquals(QUESTION, replies.texts().last())
+
+        triager.answer = { gameTriage().copy(part = BugPart.WEBSITE) }
+        clock.advance(minutes = 1)
+        service.triagePending()
+        followUp("m2", "Really")
+        service.triagePending()
+        service.fileAndSend()
+
+        assertTrue("website" in tracker.get(1).labels)
+        assertEquals(
+            listOf("Thanks! Noted as bug #1.", QUESTION, "Thanks, noted! Bug #1 is now filed under: website."),
+            replies.texts(),
+        )
+    }
+
+    @Test
+    fun `an answer on a closed issue is not confirmed`() {
+        file("1")
+        triager.answer = { gameTriage().copy(part = BugPart.UNKNOWN) }
+        service.triagePending()
+        tracker.close(1, "not_planned")
+        followUp("m1", "On the website")
+        service.triagePending()
+        service.fileAndSend()
+        assertEquals(QUESTION, replies.texts().last())
     }
 
     @Test
@@ -352,6 +442,7 @@ class BugServiceTest {
         assertEquals(before, tracker.get(1))
         assertEquals(4, triager.texts.size)
         assertEquals(1, replies.texts().count { it == QUESTION })
+        assertEquals("Thanks, noted! I added it to bug #1.", replies.texts().last())
     }
 
     @Test
@@ -362,9 +453,11 @@ class BugServiceTest {
         tracker.edit(1) { it.copy(labels = setOf("launcher")) }
         followUp("m1", "On the website")
         service.triagePending()
+        service.fileAndSend()
 
         assertEquals(1, triager.texts.size)
         assertEquals(setOf("launcher"), tracker.get(1).labels)
+        assertEquals("Thanks, noted! I added it to bug #1.", replies.texts().last())
     }
 
     @Test

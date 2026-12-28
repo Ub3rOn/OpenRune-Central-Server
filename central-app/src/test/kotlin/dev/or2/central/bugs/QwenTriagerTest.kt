@@ -110,6 +110,13 @@ class QwenTriagerTest {
     }
 
     @Test
+    fun `reads what is missing and skips what it does not know`() {
+        val json = answer().dropLast(1) + ""","missing":["steps","password",5,"where: no place is named","steps"]}"""
+        assertEquals(listOf(BugQuestion.STEPS, BugQuestion.PLACE), triage(json).missing)
+        assertEquals(emptyList(), triage(answer().dropLast(1) + ""","missing":"steps"}""").missing)
+    }
+
+    @Test
     fun `long title and summary are cut and kept on one line`() {
         val triage = triage(answer(title = "a\nb " + "t".repeat(200), summary = "s\r\n\n".repeat(700)))
 
