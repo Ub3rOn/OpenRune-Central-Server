@@ -1,9 +1,12 @@
 package dev.or2.central.bugs
 
+import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import dev.or2.central.admin.AdminTestDb
+import java.sql.Connection
+import java.sql.SQLException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -11,6 +14,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.sql.DataSource
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -28,10 +32,17 @@ class BugServiceTest {
     private val replies = FakeReplies()
     private val service = newService()
 
-    @BeforeTest fun reset() = AdminTestDb.reset()
+    private val logger = LoggerFactory.getLogger(BugService::class.java) as Logger
+
+    @BeforeTest
+    fun reset() {
+        AdminTestDb.reset()
+        logger.level = Level.OFF
+    }
 
     @AfterTest
-    fun clearInterrupt() {
+    fun restore() {
+        logger.level = null
         Thread.interrupted()
     }
 
@@ -324,6 +335,26 @@ class BugServiceTest {
     }
 
     @Test
+    fun `three invalid answers after the reporter's answer keep the first triage`() {
+        file("1")
+        triager.answer = { gameTriage().copy(part = BugPart.UNKNOWN, severity = BugSeverity.HIGH) }
+        service.triagePending()
+        val before = tracker.get(1)
+        followUp("m1", "On the website")
+        triager.answer = { throw InvalidTriage("Unknown part") }
+        repeat(4) {
+            service.triagePending()
+            clock.advance(minutes = 60)
+        }
+        service.fileAndSend()
+
+        assertEquals("Better title", before.title)
+        assertEquals(before, tracker.get(1))
+        assertEquals(4, triager.texts.size)
+        assertEquals(1, replies.texts().count { it == QUESTION })
+    }
+
+    @Test
     fun `answer is not triaged when the owner already chose a part`() {
         file("1")
         triager.answer = { gameTriage().copy(part = BugPart.UNKNOWN) }
@@ -519,6 +550,81 @@ class BugServiceTest {
     }
 
     @Test
+    fun `replies keep their order per report`() {
+        file("1")
+        file("2")
+        replies.sent.clear()
+        replies.failing += "1"
+        tracker.close(1, "completed")
+        service.pollIssues()
+        service.fileAndSend()
+        tracker.reopen(1)
+        tracker.close(2, "completed")
+        service.pollIssues()
+        replies.failing.clear()
+        service.fileAndSend()
+        assertEquals(listOf("2" to "Bug #2 is fixed. Thanks for reporting!"), replies.sent)
+
+        clock.advance(minutes = 1)
+        service.fileAndSend()
+        assertEquals(
+            listOf("Bug #1 is fixed. Thanks for reporting!", "Bug #1 has been reopened."),
+            replies.texts().drop(1),
+        )
+    }
+
+    @Test
+    fun `given up reply does not block the next one`() {
+        replies.failing += "1"
+        service.submit(report("1"))
+        repeat(20) {
+            service.fileAndSend()
+            clock.advance(minutes = 60)
+        }
+        replies.failing.clear()
+        tracker.close(1, "completed")
+        service.pollIssues()
+        service.fileAndSend()
+        assertEquals(listOf("Bug #1 is fixed. Thanks for reporting!"), replies.texts())
+    }
+
+    @Test
+    fun `comment is given up after two hundred failed attempts and then frees the next one`() {
+        file("1")
+        followUp("m1", "First")
+        followUp("m2", "Second")
+        repeat(199) {
+            tracker.failures = 1
+            service.fileAndSend()
+            assertEquals(0, tracker.failures, "attempt ${it + 1}")
+            clock.advance(minutes = 60)
+        }
+        assertEquals(emptyList(), tracker.comments)
+
+        tracker.failures = 1
+        service.fileAndSend()
+        assertEquals(listOf(1 to BugIssueText.comment("Second", 0)), tracker.comments)
+        clock.advance(minutes = 60)
+        service.fileAndSend()
+        assertEquals(1, tracker.comments.size)
+    }
+
+    @Test
+    fun `NUL characters do not lose a report or follow-up`() {
+        val nul = "\u0000"
+        service.submit(
+            BugReport("discord$nul", "1$nul", "url$nul", "reporter$nul", "Na${nul}me", "Ti${nul}tle", "Bo${nul}dy", 0),
+        )
+        service.followUp("discord$nul", "1$nul", "reporter$nul", "m1$nul", "Mo${nul}re", 0)
+        service.fileAndSend()
+
+        val stored = BugReport("discord", "1", "url", "reporter", "Name", "Title", "Body", 0)
+        assertEquals("Title", tracker.created.single().title)
+        assertEquals(BugIssueText.body(stored, null), tracker.created.single().body)
+        assertEquals(listOf(1 to BugIssueText.comment("More", 0)), tracker.comments)
+    }
+
+    @Test
     fun `source without replies is retried`() {
         val service = BugService(BugStore(AdminTestDb.dataSource), tracker, triager, emptyMap(), clock)
         service.submit(report("1"))
@@ -541,8 +647,8 @@ class BugServiceTest {
 
     @Test
     fun `logs name the report and the failure but never its text`() {
-        val logger = LoggerFactory.getLogger(BugService::class.java) as Logger
         val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.level = Level.INFO
         logger.addAppender(appender)
         try {
             tracker.failures = 1
@@ -551,7 +657,12 @@ class BugServiceTest {
             tracker.beforeCreate = { error("quotes $it") }
             service.submit(report("2", title = "Secret"))
             service.fileAndSend()
-            service.submit(report("3", title = "Secret \u0000 is refused by the database"))
+            val brokenDatabase =
+                object : DataSource by AdminTestDb.dataSource {
+                    override fun getConnection(): Connection = throw SQLException("quotes Secret")
+                }
+            BugService(BugStore(brokenDatabase), tracker, triager, emptyMap(), clock)
+                .submit(report("3", title = "Secret"))
         } finally {
             logger.detachAppender(appender)
         }
@@ -560,7 +671,7 @@ class BugServiceTest {
             listOf(
                 "Filing of bug report 1 failed: BugTrackerException: GitHub returned HTTP 401",
                 "Filing of bug report 2 failed: IllegalStateException",
-                "Storing bug report of discord post 3 failed: PSQLException",
+                "Storing bug report of discord post 3 failed: SQLException",
             ),
             appender.list.map { it.formattedMessage },
         )

@@ -14,6 +14,7 @@ class StoredReport(
     val issueNumber: Int?,
     val attempts: Int,
     val invalidTriages: Int,
+    val answerTriaged: Boolean,
 )
 
 class BugMessage(
@@ -113,10 +114,17 @@ class BugStore(private val dataSource: DataSource) {
     fun followUps(reportId: Int): List<String> =
         dataSource.inTransaction { conn -> conn.queryList("follow_up_bodies", reportId) { it.getString(1) } }
 
-    /** Leaves out an issue comment while an earlier one of the same report is still waiting. */
-    fun nextMessage(now: Instant, maxAttempts: Int): BugMessage? =
+    /** Leaves out a message while an earlier one of the same report to the same target is still waiting. */
+    fun nextMessage(now: Instant, maxCommentAttempts: Int, maxReplyAttempts: Int): BugMessage? =
         dataSource.inTransaction { conn ->
-            conn.queryOne("message_next", maxAttempts, now, maxAttempts) {
+            conn.queryOne(
+                "message_next",
+                maxCommentAttempts,
+                maxReplyAttempts,
+                now,
+                maxCommentAttempts,
+                maxReplyAttempts,
+            ) {
                 BugMessage(
                     id = it.getInt("id"),
                     reportId = it.getInt("report_id"),
@@ -160,13 +168,22 @@ class BugStore(private val dataSource: DataSource) {
             issueNumber = getInt("issue_number").takeUnless { wasNull() },
             attempts = getInt("attempts"),
             invalidTriages = getInt("invalid_triages"),
+            answerTriaged = getBoolean("answer_triaged"),
         )
 }
 
 private fun Connection.prepare(name: String, params: Array<out Any?>) =
     prepareStatement(OpenRuneSql.text("central/bugs/$name.sql")).also { ps ->
         params.forEachIndexed { i, value ->
-            ps.setObject(i + 1, if (value is Instant) value.atOffset(ZoneOffset.UTC) else value)
+            ps.setObject(
+                i + 1,
+                when (value) {
+                    is Instant -> value.atOffset(ZoneOffset.UTC)
+                    // PostgreSQL refuses text with NUL characters.
+                    is String -> value.replace("\u0000", "")
+                    else -> value
+                },
+            )
         }
     }
 
