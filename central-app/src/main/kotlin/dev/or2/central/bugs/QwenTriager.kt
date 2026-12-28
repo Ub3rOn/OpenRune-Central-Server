@@ -3,7 +3,6 @@ package dev.or2.central.bugs
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.time.Duration
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -19,11 +18,15 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-class QwenTriager(
+class QwenTriager internal constructor(
     url: String,
     private val model: String,
     private val key: String,
+    private val limit: Duration,
 ) : BugTriager {
+    constructor(url: String, model: String, key: String) :
+        this(url, model, key, Duration.ofSeconds(60))
+
     private val endpoint = "${url.trimEnd('/')}/chat/completions"
 
     // Local model servers may choke on the HTTP/2 upgrade header.
@@ -71,11 +74,10 @@ class QwenTriager(
         try {
             val request =
                 HttpRequest.newBuilder(URI.create(endpoint))
-                    .timeout(Duration.ofSeconds(60))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
             if (key.isNotBlank()) request.header("Authorization", "Bearer $key")
-            val response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
+            val response = client.sendWithin(request.build(), limit)
             if (response.statusCode() !in 200..299) {
                 throw TriagerUnavailable("Model returned HTTP ${response.statusCode()}")
             }

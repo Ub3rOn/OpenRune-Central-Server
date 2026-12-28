@@ -1,5 +1,6 @@
 package dev.or2.central.bugs
 
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 
 class QwenTriagerTest {
@@ -134,6 +136,17 @@ class QwenTriagerTest {
         server.close()
 
         assertFailsWith<TriagerUnavailable> { qwen.triage("t", "x", open) }
+    }
+
+    @Test
+    fun `a stalled response body means unavailable`() {
+        server.respond = { Reply(200, "{\"choices\":", stall = true) }
+        val impatient = QwenTriager("${server.url}/v1", "m", key, Duration.ofMillis(500))
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            assertFailsWith<TriagerUnavailable> { impatient.triage("t", "x", open) }
+        }
+        assertEquals(1, server.requests.size)
     }
 
     @Test

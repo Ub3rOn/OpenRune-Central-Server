@@ -20,11 +20,18 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-class GitHubIssues(
+class GitHubIssues internal constructor(
     repo: String,
     private val token: String,
-    baseUrl: String = "https://api.github.com",
+    baseUrl: String,
+    private val limit: Duration,
 ) : BugTracker {
+    constructor(
+        repo: String,
+        token: String,
+        baseUrl: String = "https://api.github.com",
+    ) : this(repo, token, baseUrl, Duration.ofSeconds(15))
+
     private val issuesUrl = "${baseUrl.trimEnd('/')}/repos/$repo/issues"
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
 
@@ -106,13 +113,12 @@ class GitHubIssues(
                     ?: HttpRequest.BodyPublishers.noBody()
             val request =
                 HttpRequest.newBuilder(URI.create(issuesUrl + path))
-                    .timeout(Duration.ofSeconds(15))
                     .header("Authorization", "Bearer $token")
                     .header("Accept", "application/vnd.github+json")
                     .header("X-GitHub-Api-Version", "2022-11-28")
                     .method(method, publisher)
                     .build()
-            val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+            val response = client.sendWithin(request, limit)
             if (response.statusCode() !in 200..299) {
                 throw BugTrackerException("GitHub returned HTTP ${response.statusCode()}: $target")
             }

@@ -1,5 +1,6 @@
 package dev.or2.central.bugs
 
+import java.time.Duration
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -9,6 +10,7 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 
 class GitHubIssuesTest {
@@ -221,6 +223,17 @@ class GitHubIssuesTest {
         val error = assertFailsWith<BugTrackerException> { broken.get(1) }
 
         assertFalse("token-value" in error.message!!, error.message)
+    }
+
+    @Test
+    fun `a stalled response body is a tracker error`() {
+        server.respond = { Reply(200, "{\"number\":", stall = true) }
+        val impatient = GitHubIssues("owner/bugs", token, server.url, Duration.ofMillis(500))
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            assertFailsWith<BugTrackerException> { impatient.get(1) }
+        }
+        assertEquals(1, server.requests.size)
     }
 
     @Test
