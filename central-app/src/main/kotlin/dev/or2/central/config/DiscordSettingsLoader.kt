@@ -5,6 +5,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import org.slf4j.LoggerFactory
 import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.error.MarkedYAMLException
 
 private val log = LoggerFactory.getLogger("dev.or2.central.config.discord")
 
@@ -13,19 +14,29 @@ internal const val DISCORD_SETTINGS_FILE_NAME = "discord-settings.yml"
 internal data class DiscordSettingsFile(
     val botToken: String = "",
     val guildId: Long = 0L,
-)
+    val bugs: BugTrackerConfig = BugTrackerConfig(),
+) {
+    override fun toString(): String = "DiscordSettingsFile(guildId=$guildId)"
+}
 
 internal fun loadDiscordSettingsFile(): DiscordSettingsFile {
     val path = resolveDiscordSettingsPath() ?: return DiscordSettingsFile()
     return runCatching { parseDiscordSettingsFile(path) }
         .onSuccess { log.info("Loaded Discord settings from {}", path.toAbsolutePath().normalize()) }
         .getOrElse { error ->
-            log.warn("Failed to load {}: {}", path.toAbsolutePath().normalize(), error.message)
+            log.warn("Failed to load {}: {}", path.toAbsolutePath().normalize(), describeLoadFailure(error))
             DiscordSettingsFile()
         }
 }
 
-private fun parseDiscordSettingsFile(path: Path): DiscordSettingsFile {
+/** YAML error messages quote the offending line, which can hold a token. */
+internal fun describeLoadFailure(error: Throwable): String {
+    val mark = (error as? MarkedYAMLException)?.problemMark
+    val name = error.javaClass.simpleName
+    return if (mark == null) name else "$name at line ${mark.line + 1}"
+}
+
+internal fun parseDiscordSettingsFile(path: Path): DiscordSettingsFile {
     val raw =
         Files.newInputStream(path).use { ins ->
             Yaml().load<Any?>(ins)
@@ -34,6 +45,15 @@ private fun parseDiscordSettingsFile(path: Path): DiscordSettingsFile {
     return DiscordSettingsFile(
         botToken = flat.stringValue("bot-token"),
         guildId = flat.longValue("guild-id"),
+        bugs =
+            BugTrackerConfig(
+                channelId = flat.longValue("bugs.channel-id"),
+                githubRepo = flat.stringValue("bugs.github-repo"),
+                githubToken = flat.stringValue("bugs.github-token"),
+                modelUrl = flat.stringValue("bugs.model-url"),
+                modelName = flat.stringValue("bugs.model-name"),
+                modelKey = flat.stringValue("bugs.model-key"),
+            ),
     )
 }
 

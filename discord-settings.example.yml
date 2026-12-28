@@ -3,3 +3,14 @@
 
 # bot-token: ""
 # guild-id: 0
+
+# Bug tracker: posts in one channel become GitHub issues. Needs channel-id, github-repo
+# (owner/name) and github-token. Without model-url and model-name there is no triage.
+
+# bugs:
+#   channel-id: 0
+#   github-repo: ""
+#   github-token: ""
+#   model-url: ""
+#   model-name: ""
+#   model-key: ""
