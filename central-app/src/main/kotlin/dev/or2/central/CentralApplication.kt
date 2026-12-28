@@ -151,6 +151,7 @@ object CentralApplication {
             koin.get<WorldLinkServer>().start()
             koin.get<PgNotifyService>().start()
             runCatching { koin.get<DiscordRuntime.Components>().bugRuntime?.start() }
+                .onFailure { application.environment.log.warn("Bug tracker did not start: {}", it.javaClass.simpleName) }
             runCatching { koin.get<DiscordRuntime.Components>().botService.start() }
             runCatching { worldListCache.rebuild() }
             runCatching { javConfigCache.refresh() }

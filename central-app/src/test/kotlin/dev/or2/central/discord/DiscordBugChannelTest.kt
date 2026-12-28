@@ -12,6 +12,7 @@ import dev.or2.central.config.BugTrackerConfig
 import dev.or2.central.config.DiscordRuntimeConfig
 import dev.or2.central.db.repositories.SessionRepository
 import java.io.IOException
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -90,6 +91,7 @@ private class FakeForum(
     private val archived: List<FakePost> = emptyList(),
     override val connected: Boolean = true,
     private val listingError: Exception? = null,
+    private val archiveError: Exception? = null,
     private val onActive: () -> Unit = {},
 ) : BugForum {
     val walked = CopyOnWriteArrayList<Long>()
@@ -103,7 +105,13 @@ private class FakeForum(
         return active
     }
 
-    override fun archived() = archived.asSequence().onEach { walked += it.id }
+    override fun archived() = sequence {
+        for (post in archived) {
+            walked += post.id
+            yield(post)
+        }
+        archiveError?.let { throw it }
+    }
 }
 
 class DiscordBugChannelTest {
@@ -172,6 +180,13 @@ class DiscordBugChannelTest {
         assertNull(create("bot-1", BugTrackerConfig()).bugRuntime)
         assertNull(create("", bugs).bugRuntime)
         assertNotNull(create("bot-1", bugs).bugRuntime)
+    }
+
+    @Test
+    fun `only a complete model configuration gives a triager`() {
+        assertNull(DiscordRuntime.createTriager(BugTrackerConfig(FORUM, "owner/repo", "tok-1")))
+        assertNull(DiscordRuntime.createTriager(BugTrackerConfig(modelUrl = "http://127.0.0.1:1")))
+        assertNotNull(DiscordRuntime.createTriager(BugTrackerConfig(modelUrl = "http://127.0.0.1:1", modelName = "m")))
     }
 
     @Test
@@ -314,6 +329,81 @@ class DiscordBugChannelTest {
         val warning = logs.list.single { it.level == Level.WARN }
         assertTrue("10" in warning.formattedMessage && "MISSING_ACCESS" in warning.formattedMessage)
         assertNull(warning.throwableProxy)
+    }
+
+    @Test
+    fun `a failing archive listing still reads the active posts`() {
+        channel.readPosts(
+            FakeForum(
+                active = listOf(FakePost(10)),
+                archived = listOf(FakePost(20)),
+                archiveError = discordError(ErrorResponse.MISSING_ACCESS),
+            ),
+        )
+
+        assertEquals(listOf("10", "20"), reports())
+        assertTrue("MISSING_ACCESS" in logs.list.single { it.level == Level.WARN }.formattedMessage)
+    }
+
+    @Test
+    fun `a failing active listing still reads the archived posts`() {
+        channel.readPosts(
+            FakeForum(archived = listOf(FakePost(20)), listingError = discordError(ErrorResponse.SERVER_ERROR)),
+        )
+
+        assertEquals(listOf("20"), reports())
+        assertTrue("SERVER_ERROR" in logs.list.single { it.level == Level.WARN }.formattedMessage)
+    }
+
+    @Test
+    fun `catch-up repeats, also after a failing run`() {
+        val runs = CountDownLatch(4)
+        val failures = ArrayDeque(listOf(IOException("text"), StackOverflowError("text")))
+        val repeating = DiscordBugChannel(GUILD, FORUM, Duration.ofMillis(10)) { service }
+        try {
+            repeating.catchUp(
+                FakeForum(
+                    active = listOf(FakePost(10)),
+                    onActive = {
+                        runs.countDown()
+                        failures.removeFirstOrNull()?.let { throw it }
+                    },
+                ),
+            )
+
+            assertTrue(runs.await(10, TimeUnit.SECONDS))
+        } finally {
+            repeating.stop()
+        }
+        assertEquals(listOf("10"), reports())
+        assertFalse(logs.list.any { "text" in it.formattedMessage || it.throwableProxy != null })
+    }
+
+    @Test
+    fun `stop waits for the running catch-up and later requests do nothing`() {
+        val started = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        channel.catchUp(
+            FakeForum(
+                onActive = {
+                    started.countDown()
+                    try {
+                        Thread.sleep(60_000)
+                    } catch (e: InterruptedException) {
+                        Thread.sleep(200)
+                        finished.countDown()
+                    }
+                },
+            ),
+        )
+        assertTrue(started.await(10, TimeUnit.SECONDS))
+
+        channel.stop()
+
+        assertEquals(0, finished.count)
+        val late = FakeForum(archived = listOf(FakePost(20)))
+        channel.catchUp(late)
+        assertEquals(emptyList<Long>(), late.walked)
     }
 
     @Test

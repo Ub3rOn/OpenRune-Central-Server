@@ -6,6 +6,8 @@ import dev.or2.central.bugs.BugService
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import net.dv8tion.jda.api.JDA
 import net.dv8tion.jda.api.entities.Guild
@@ -66,12 +68,14 @@ internal class BugForumUnavailable(message: String) : Exception(message)
 class DiscordBugChannel(
     private val guildId: Long,
     private val channelId: Long,
+    private val catchUpEvery: Duration = Duration.ofHours(1),
     private val service: () -> BugService,
 ) : ListenerAdapter(), BugReplies {
     private val log = LoggerFactory.getLogger(DiscordBugChannel::class.java)
     private val catchUpQueued = AtomicBoolean()
+    private val repeating = AtomicBoolean()
     private val catchUps =
-        Executors.newSingleThreadExecutor { Thread(it, "discord-bug-catch-up").apply { isDaemon = true } }
+        Executors.newSingleThreadScheduledExecutor { Thread(it, "discord-bug-catch-up").apply { isDaemon = true } }
 
     @Volatile private var forum: BugForum? = null
 
@@ -110,16 +114,29 @@ class DiscordBugChannel(
         }
     }
 
-    /** Reads the posts the bot may have missed, on its own thread. */
+    /** Reads the posts the bot may have missed: at once and again every [catchUpEvery], on its own thread. */
     fun catchUp(jda: JDA) = catchUp(JdaBugForum(jda, guildId, channelId))
 
     internal fun catchUp(forum: BugForum) {
         bind(forum)
-        if (!catchUpQueued.compareAndSet(false, true)) return
-        catchUps.execute {
-            catchUpQueued.set(false)
-            this.forum?.let(::readPosts)
+        try {
+            if (catchUpQueued.compareAndSet(false, true)) {
+                catchUps.execute {
+                    catchUpQueued.set(false)
+                    readLatest()
+                }
+            }
+            if (repeating.compareAndSet(false, true)) {
+                val millis = catchUpEvery.toMillis()
+                catchUps.scheduleWithFixedDelay(::readLatest, millis, millis, TimeUnit.MILLISECONDS)
+            }
+        } catch (_: RejectedExecutionException) {
+            log.debug("Discord bug catch-up skipped: stopped")
         }
+    }
+
+    private fun readLatest() {
+        forum?.let(::readPosts)
     }
 
     internal fun bind(forum: BugForum) {
@@ -128,17 +145,25 @@ class DiscordBugChannel(
 
     fun stop() {
         catchUps.shutdownNow()
+        catchUps.awaitTermination(STOP_WAIT.toMillis(), TimeUnit.MILLISECONDS)
     }
 
     internal fun readPosts(forum: BugForum) {
+        val since = Instant.now().minus(CATCH_UP_WINDOW)
+        readEach("active") { forum.active().asSequence() }
+        readEach("archived") { forum.archived().takeWhile { it.archivedAt >= since } }
+    }
+
+    private fun readEach(kind: String, posts: () -> Sequence<BugPost>) {
+        if (Thread.currentThread().isInterrupted) return
         try {
-            val since = Instant.now().minus(CATCH_UP_WINDOW)
-            for (post in forum.active() + forum.archived().takeWhile { it.archivedAt >= since }) {
-                if (Thread.currentThread().isInterrupted) return
+            for (post in posts()) {
                 readPost(post)
+                if (Thread.currentThread().isInterrupted) return
             }
-        } catch (e: Exception) {
-            log.warn("Reading Discord bug posts failed: {}", describe(e))
+        } catch (e: Throwable) {
+            // An uncaught error would silently end the schedule.
+            log.warn("Reading {} Discord bug posts failed: {}", kind, describe(e))
         }
     }
 
@@ -176,7 +201,7 @@ class DiscordBugChannel(
         }
 
     /** Other exceptions may quote message text. */
-    private fun describe(e: Exception): String =
+    private fun describe(e: Throwable): String =
         when (e) {
             is BugForumUnavailable -> e.message.orEmpty()
             is ErrorResponseException -> "Discord error ${e.errorResponse.name}"
@@ -187,6 +212,7 @@ class DiscordBugChannel(
     private companion object {
         const val MAX_LATER_MESSAGES = 100
         val CATCH_UP_WINDOW: Duration = Duration.ofDays(7)
+        val STOP_WAIT: Duration = Duration.ofSeconds(5)
     }
 }
 

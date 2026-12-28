@@ -3,8 +3,10 @@ package dev.or2.central.discord
 import dev.or2.central.bugs.BugRuntime
 import dev.or2.central.bugs.BugService
 import dev.or2.central.bugs.BugStore
+import dev.or2.central.bugs.BugTriager
 import dev.or2.central.bugs.GitHubIssues
 import dev.or2.central.bugs.QwenTriager
+import dev.or2.central.config.BugTrackerConfig
 import dev.or2.central.config.DiscordRuntimeConfig
 import dev.or2.central.db.repositories.SessionRepository
 import dev.or2.central.roles.RoleSyncService
@@ -58,10 +60,13 @@ object DiscordRuntime {
         return BugService(
             store = BugStore(dataSource),
             tracker = GitHubIssues(bugs.githubRepo, bugs.githubToken),
-            triager = if (bugs.triageEnabled) QwenTriager(bugs.modelUrl, bugs.modelName, bugs.modelKey) else null,
+            triager = createTriager(bugs),
             replies = mapOf(DISCORD_SOURCE to bugChannel),
         )
     }
+
+    internal fun createTriager(bugs: BugTrackerConfig): BugTriager? =
+        if (bugs.triageEnabled) QwenTriager(bugs.modelUrl, bugs.modelName, bugs.modelKey) else null
 
     data class Components(
         val botService: DiscordBotService,
