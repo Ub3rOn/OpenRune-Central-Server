@@ -117,4 +117,12 @@ class BugIssueTextTest {
         assertTrue("**Summary (Qwen):** @\u200Bc &lt;d>\n" in body, body)
         assertTrue("**Reporter:** @\u200Ba # b · $url" in body, body)
     }
+
+    @Test
+    fun `inline markup cannot span the header lines`() {
+        val body = BugIssueText.body(report(reporterName = "a`b ~~c *d _e"), triage("f` ~~g *h _i"))
+
+        assertTrue("**Summary (Qwen):** f\\` \\~\\~g \\*h \\_i\n" in body, body)
+        assertTrue("**Reporter:** a\\`b \\~\\~c \\*d \\_e · $url" in body, body)
+    }
 }

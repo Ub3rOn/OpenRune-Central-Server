@@ -3,6 +3,7 @@ package dev.or2.central.bugs
 object BugIssueText {
     private val BACKTICK_RUN = Regex("`+")
     private val WHITESPACE = Regex("(?U)\\s+")
+    private val INLINE_MARKUP = Regex("[`*_~]")
 
     fun marker(source: String, sourceId: String): String = "<!-- bug-source: $source:$sourceId -->"
 
@@ -46,4 +47,5 @@ object BugIssueText {
             .replace("<", "&lt;")
             .replace("[", "\\[")
             .replace("@", "@\u200B")
+            .replace(INLINE_MARKUP) { "\\${it.value}" }
 }
