@@ -28,6 +28,8 @@ class BugMessage(
     val source: String,
     val sourceId: String,
     val issueNumber: Int,
+    /** Null when the message changes nothing to the post. */
+    val closes: Boolean?,
 )
 
 class BugStore(private val dataSource: DataSource) {
@@ -81,10 +83,10 @@ class BugStore(private val dataSource: DataSource) {
         }
     }
 
-    fun setState(issueNumber: Int, state: String, reply: String, now: Instant) {
+    fun setState(issueNumber: Int, state: String, reply: String, closes: Boolean, now: Instant) {
         dataSource.inTransaction { conn ->
             conn.queryOne("report_set_state", state, issueNumber, state) { it.getInt(1) }
-                ?.let { conn.addReply(it, reply, now) }
+                ?.let { conn.addReply(it, reply, now, closes) }
         }
     }
 
@@ -105,7 +107,7 @@ class BugStore(private val dataSource: DataSource) {
                     ?: return@inTransaction
             val count = conn.queryOne("follow_up_count", id) { it.getInt(1) } ?: 0
             if (count >= limit) return@inTransaction
-            if (conn.update("message_insert", id, "issue", messageId, text, attachments, now) == 1) {
+            if (conn.update("message_insert", id, "issue", messageId, text, attachments, now, null) == 1) {
                 conn.update("report_triage_answer", now, id)
             }
         }
@@ -132,6 +134,7 @@ class BugStore(private val dataSource: DataSource) {
                     source = it.getString("source"),
                     sourceId = it.getString("source_id"),
                     issueNumber = it.getInt("issue_number"),
+                    closes = it.getObject("closes") as Boolean?,
                 )
             }
         }
@@ -144,8 +147,8 @@ class BugStore(private val dataSource: DataSource) {
         dataSource.inTransaction { conn -> conn.update("message_set_done", now, id) }
     }
 
-    private fun Connection.addReply(reportId: Int, text: String, now: Instant) {
-        update("message_insert", reportId, "reporter", null, text, 0, now)
+    private fun Connection.addReply(reportId: Int, text: String, now: Instant, closes: Boolean? = null) {
+        update("message_insert", reportId, "reporter", null, text, 0, now, closes)
     }
 
     private fun ResultSet.storedReport() =

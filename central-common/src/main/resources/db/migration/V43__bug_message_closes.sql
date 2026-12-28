@@ -1,0 +1,1 @@
+ALTER TABLE bug_messages ADD COLUMN closes BOOLEAN NULL;

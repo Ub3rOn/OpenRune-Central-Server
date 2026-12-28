@@ -8,8 +8,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.slf4j.LoggerFactory
 
 interface BugReplies {
-    /** Returns false when the post is gone. A retry has the same [messageId]. */
-    fun send(sourceId: String, text: String, messageId: Int): Boolean
+    /**
+     * Returns false when the post is gone. A retry has the same [messageId]. A source that can close
+     * posts closes or reopens it after the message, unless [closes] is null.
+     */
+    fun send(sourceId: String, text: String, messageId: Int, closes: Boolean? = null): Boolean
 }
 
 /**
@@ -172,7 +175,7 @@ class BugService(
                     "fixed" to "Bug #$number is fixed. Thanks for reporting! Still happening? Please make a new post."
                 else -> "closed" to "Bug #$number was reviewed and closed."
             }
-        store.setState(number, state, text, clock.instant())
+        store.setState(number, state, text, issue.closed, clock.instant())
     }
 
     private fun sendNext(): Boolean {
@@ -197,7 +200,7 @@ class BugService(
             return
         }
         val target = checkNotNull(replies[message.source]) { "No replies for this source" }
-        if (!target.send(message.sourceId, message.body, message.id)) {
+        if (!target.send(message.sourceId, message.body, message.id, message.closes)) {
             log.info("Message {} of bug report {} dropped: the post is gone", message.id, message.reportId)
         }
     }

@@ -517,6 +517,19 @@ class BugServiceTest {
     }
 
     @Test
+    fun `only closing and reopening change the post`() {
+        file("1")
+        tracker.close(1, "completed")
+        service.pollIssues()
+        service.fileAndSend()
+        tracker.reopen(1)
+        clock.advance(minutes = 1)
+        service.pollIssues()
+        service.fileAndSend()
+        assertEquals(listOf(null, true, false), replies.closes)
+    }
+
+    @Test
     fun `polling looks back 30 days first and then to the last successful poll`() {
         val start = clock.instant()
         clock.advance(millis = 700)
@@ -1002,16 +1015,18 @@ class BugServiceTest {
     private class FakeReplies : BugReplies {
         val sent = mutableListOf<Pair<String, String>>()
         val attempts = mutableListOf<String>()
+        val closes = mutableListOf<Boolean?>()
         val deleted = mutableSetOf<String>()
         val failing = mutableSetOf<String>()
         var onSend: () -> Unit = {}
 
-        override fun send(sourceId: String, text: String, messageId: Int): Boolean {
+        override fun send(sourceId: String, text: String, messageId: Int, closes: Boolean?): Boolean {
             attempts += sourceId
             onSend()
             if (sourceId in failing) error("Discord is down")
             if (sourceId in deleted) return false
             sent += sourceId to text
+            this.closes += closes
             return true
         }
 

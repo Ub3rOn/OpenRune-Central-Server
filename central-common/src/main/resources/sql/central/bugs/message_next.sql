@@ -1,4 +1,4 @@
-SELECT m.id, m.report_id, m.target, m.body, m.attachments, m.attempts, r.source, r.source_id, r.issue_number
+SELECT m.id, m.report_id, m.target, m.body, m.attachments, m.attempts, m.closes, r.source, r.source_id, r.issue_number
 FROM bug_messages m
 JOIN bug_reports r ON r.id = m.report_id
 WHERE r.issue_number IS NOT NULL

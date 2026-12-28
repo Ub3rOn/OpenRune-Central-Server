@@ -98,9 +98,9 @@ class ForumBugs internal constructor(
     }
 
     /** The key lets the forum recognise a reply it already placed when its answer was lost. */
-    override fun send(sourceId: String, text: String, messageId: Int): Boolean {
+    override fun send(sourceId: String, text: String, messageId: Int, closes: Boolean?): Boolean {
         val key = sha256("$sourceId\n$messageId\n$text".toByteArray()).hex()
-        val request = ReplyRequest(sourceId.toLong(), key, text)
+        val request = ReplyRequest(sourceId.toLong(), key, text, closes)
         return call("/bugtracker/reply", json.encodeToString(request), ReplyResult.serializer()).placed
     }
 
@@ -127,7 +127,7 @@ class ForumBugs internal constructor(
     private class PostsRequest(val after: Long, val since: Long)
 
     @Serializable
-    private class ReplyRequest(val topic: Long, val key: String, val text: String)
+    private class ReplyRequest(val topic: Long, val key: String, val text: String, val lock: Boolean? = null)
 
     @Serializable
     private class ReplyResult(val placed: Boolean)

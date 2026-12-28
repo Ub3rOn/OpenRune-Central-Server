@@ -45,7 +45,8 @@ class ForumBugsTest {
 
     private fun lazyForum() =
         object : BugReplies {
-            override fun send(sourceId: String, text: String, messageId: Int) = forum.send(sourceId, text, messageId)
+            override fun send(sourceId: String, text: String, messageId: Int, closes: Boolean?) =
+                forum.send(sourceId, text, messageId, closes)
         }
 
     @BeforeTest
@@ -187,6 +188,15 @@ class ForumBugsTest {
         assertNotEquals(keys[1], keys[2])
         assertNotEquals(keys[1], keys[3])
         assertTrue(keys.all { Regex("[0-9a-f]{64}").matches(it) })
+    }
+
+    @Test
+    fun `a reply says whether the topic must be locked`() {
+        server.respond = { Reply(200, """{"placed":true}""") }
+        for (closes in listOf(null, true, false)) forum.send("7", "Hi", 1, closes)
+
+        val locks = server.requests.map { Json.parseToJsonElement(it.body).jsonObject["lock"]?.jsonPrimitive?.content }
+        assertEquals(listOf(null, "true", "false"), locks)
     }
 
     private class RecordingTracker : BugTracker {
